@@ -201,11 +201,13 @@ maps bright to space. `--invert` reverses it.
 - **Fallback mode**: on other terminals, every press or auto-repeat extends a deadline, and the
   button counts as released once the deadline passes. The OS waits 250–500 ms before the first
   auto-repeat, so the first deadline is long (500 ms by default) and later ones are short
-  (100 ms by default).
+  (150 ms by default).
 
-In both modes `InputHandler::poll(now) -> Vec<Action>` returns `Action::Press(Button)`,
+In both modes `InputHandler` turns terminal events into `Action::Press(Button)`,
 `Action::Release(Button)`, `Quit` and `TogglePause`, so `app` does not care which mode is active.
-The hold logic takes the current time as an argument, which keeps it pure and testable.
+It receives events and the current time as arguments instead of reading the terminal, which keeps
+it pure and testable. Terminal focus reporting is enabled as well: losing focus releases every
+button, because release events never arrive for keys let go while another window has focus.
 
 ### 4.6 `terminal`: terminal state
 
@@ -227,7 +229,7 @@ easy to follow.
 
 ```
 loop {
-    input.poll(now) → break on Quit; apply Press/Release to the emulator
+    read terminal events → input actions; break on Quit; apply Press/Release to the emulator
     run emulator.step_frame() until caught up (at most N frames when behind)
     terminal.draw(ui::view(emulator.frame(), renderer))
     wait for the next frame deadline (as the input poll timeout)
@@ -249,7 +251,8 @@ ascii-gameboy <ROM> [OPTIONS]
   --invert                 invert the ASCII density ramp
   --cell-aspect <FLOAT>    terminal cell height/width ratio (default 2.0)
   --no-save                do not read or write save files
-  --hold-ms <MS>           button hold time in fallback mode
+  --initial-hold-ms <MS>   fallback mode: hold time after the first press (default 500)
+  --repeat-hold-ms <MS>    fallback mode: hold time after each auto-repeat (default 150)
 ```
 
 Arguments are parsed with `clap` (derive). `anyhow` carries errors to `main`, which prints them
@@ -292,6 +295,6 @@ third-party ROM is needed.
 | --- | --- |
 | `frame()` does not return while the LCD is off, freezing input and drawing | Check with real ROMs. If it is a problem, propose a fix upstream or drive the public `gameboy::cpu::core::Cpu` directly with a cycle cap. The change stays inside `emulator` |
 | Panics inside the crate (unimplemented opcodes, HDMA, ...) | At start-up, `catch_unwind` turns them into errors. At run time the panic hook restores the terminal before exiting |
-| Fallback mode feels sluggish (long presses start late, releases lag) | Show the current mode in the status line, list supported terminals in the README, and make it tunable with `--hold-ms` |
+| Fallback mode feels sluggish (long presses start late, releases lag) | Show the current mode in the status line, list supported terminals in the README, and make it tunable with `--initial-hold-ms` / `--repeat-hold-ms` |
 | Slow terminal output | Covered by ratatui's diffing and frame skipping |
 | `Gameboy` is not `Send` outside Apple targets | Irrelevant with a single-threaded design |

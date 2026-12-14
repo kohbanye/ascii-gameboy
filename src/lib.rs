@@ -6,6 +6,7 @@
 
 pub mod emulator;
 pub mod frame;
+pub mod input;
 pub mod render;
 
 #[cfg(test)]
