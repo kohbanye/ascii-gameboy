@@ -1,0 +1,11 @@
+//! A terminal frontend for the [`gameboy`] emulator crate.
+//!
+//! The emulator core is used as-is; this crate only adds text rendering,
+//! keyboard input, the run loop and terminal management. See
+//! `docs/DESIGN.md` for the overall design.
+
+pub mod emulator;
+pub mod frame;
+
+#[cfg(test)]
+pub(crate) mod test_rom;
