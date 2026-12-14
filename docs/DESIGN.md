@@ -138,9 +138,9 @@ renderers can be added later.
 Output styles differ in only two ways: how many virtual pixels one character cell holds, and
 which character represents them. Rendering is therefore split into three stages:
 
-1. **layout**: from the drawable area (cols × rows), the renderer's cell shape and the terminal
-   cell aspect ratio (2.0 by default), compute the largest output that fits while keeping the
-   Game Boy aspect ratio.
+1. **layout**: from the drawable area (cols × rows) and the terminal cell aspect ratio (2.0 by
+   default), compute the largest output that fits while keeping the Game Boy aspect ratio. The
+   renderer's cell shape is not needed here: it changes the detail, not the size on screen.
 2. **sampler**: downscale the frame to a `(cols × sub_cols) × (rows × sub_rows)` luminance grid.
    Each virtual pixel holds the area average of the matching source rectangle, which keeps thin
    lines visible better than nearest-neighbour sampling.
@@ -165,7 +165,8 @@ pub enum RendererKind { Ascii /* , HalfBlock, Braille */ }
 | HalfBlock (future) | 1×2 | `▀` with foreground/background colours for the two pixels |
 | Braille (future) | 2×4 | threshold to bits and OR them into U+2800 |
 
-Adding a style takes one file implementing `Renderer` plus a `RendererKind` variant; layout and
+`Rasterizer` runs the three stages and caches the sampling weights between frames of the same
+size. Adding a style takes one file implementing `Renderer` plus a `RendererKind` variant; layout and
 sampling are shared. For ASCII the bright Game Boy background (white) should be blank, so the ramp
 maps bright to space. `--invert` reverses it.
 
