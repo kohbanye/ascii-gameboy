@@ -8,6 +8,7 @@ pub mod emulator;
 pub mod frame;
 pub mod input;
 pub mod render;
+pub mod terminal;
 
 #[cfg(test)]
 pub(crate) mod test_rom;
