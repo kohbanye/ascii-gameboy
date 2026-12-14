@@ -11,7 +11,7 @@ the run loop and terminal management.
 | --- | --- |
 | Run ROMs with `raphamorim/gameboy` | `emulator` (adapter over the external crate) |
 | Show the screen as text in a terminal | `render` + `ui` |
-| ASCII output in the first version | `render::ascii` |
+| ASCII output in the first version | `render::ascii` (half blocks in `render::half_block` are the default for legibility) |
 | Update the screen in real time | `app` (fixed-timestep main loop) |
 | D-pad, A, B, Start and Select from the keyboard | `input` |
 | Start with a ROM path | `cli` |
@@ -81,12 +81,14 @@ src/
 │   ├── mod.rs         # Renderer trait, RendererKind, Cell, CellGrid
 │   ├── layout.rs      # terminal size → output cell count (keeps aspect ratio)
 │   ├── sampler.rs     # area-average downscaling into a luminance grid
-│   └── ascii.rs       # AsciiRenderer
+│   ├── ascii.rs       # AsciiRenderer
+│   └── half_block.rs  # HalfBlockRenderer (default)
 ├── input/
 │   ├── mod.rs         # Action, InputHandler
 │   ├── keymap.rs      # KeyCode → Action table
 │   └── hold.rs        # button hold state (hides whether releases are reported)
 ├── terminal.rs        # TerminalSession (raw mode, alternate screen, restore)
+├── color_depth.rs     # true colour or xterm-256 encoding of cell colours
 └── ui.rs              # ratatui widgets (screen + status line)
 ```
 
@@ -161,13 +163,13 @@ pub trait Renderer {
     fn cell(&self, samples: &[u8]) -> Cell;
 }
 
-pub enum RendererKind { Ascii /* , HalfBlock, Braille */ }
+pub enum RendererKind { HalfBlock, Ascii /* , Braille */ }
 ```
 
 | Style | CellShape | Mapping |
 | --- | --- | --- |
-| ASCII (first version) | 1×1 | luminance → density ramp `" .:-=+*#%@"` |
-| HalfBlock (future) | 1×2 | `▀` with foreground/background colours for the two pixels |
+| HalfBlock (default) | 1×2 | `▀` with foreground/background greys for the two pixels |
+| ASCII | 1×1 | luminance → density ramp `" .:-=+*#%@"` |
 | Braille (future) | 2×4 | threshold to bits and OR them into U+2800 |
 
 `Rasterizer` runs the three stages and caches the sampling weights between frames of the same
@@ -177,6 +179,8 @@ maps bright to space. `--invert` reverses it.
 
 ### 4.4 `ui`: drawing with ratatui
 
+- Cell colours are encoded as 24-bit colour when `COLORTERM` is `truecolor` or `24bit`, and as
+  the nearest xterm-256 colour otherwise, so half blocks also work on 256-colour terminals.
 - Terminal output goes through **ratatui + crossterm**. It only writes cells that changed since
   the previous frame, which keeps output small at 60 fps, and makes resizing easy.
 - `ScreenWidget` writes the `CellGrid` into the `Buffer`, centred in the drawable area. The last
@@ -252,8 +256,8 @@ loop {
 ```
 ascii-gameboy <ROM> [OPTIONS]
 
-  --renderer <ascii>       output style (only ascii for now)
-  --invert                 invert the ASCII density ramp
+  --renderer <STYLE>       output style: half-block (default) or ascii
+  --invert                 swap light and dark
   --cell-aspect <FLOAT>    terminal cell height/width ratio (default 2.0)
   --no-save                do not read or write save files
   --initial-hold-ms <MS>   fallback mode: hold time after the first press (default 500)
@@ -278,7 +282,8 @@ with context. Library-like layers (`emulator`, `render`) define typed errors wit
 
 - `layout`: the aspect ratio is kept and the output fits for many terminal sizes;
 - `sampler`: area averaging is correct (uniform and striped images);
-- `ascii`: luminance extremes and inverted mapping;
+- `ascii`, `half_block`: luminance extremes and inverted mapping;
+- `color_depth`: colour detection and xterm-256 mapping;
 - `hold`: press/release transitions with injected time;
 - `rom`: short ROMs, bad checksums and unsupported controllers are rejected.
 
@@ -289,7 +294,7 @@ third-party ROM is needed.
 ## 7. Out of scope for the first version
 
 - Sound (the crate does not implement it either)
-- Colour, HalfBlock and Braille output (only the extension point exists)
+- Colour (CGB) and Braille output (only the extension point exists)
 - A configuration file for key bindings
 - Restoring the terminal on SIGTERM/SIGHUP (add `signal-hook` and emit `Quit` if needed)
 - Save states and fast-forward

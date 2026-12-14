@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use ratatui::crossterm::event::{self, Event};
 
+use crate::color_depth::ColorDepth;
 use crate::emulator::{Emulator, GameboyCore, Rom, SavePolicy};
 use crate::input::{Action, HoldTimeouts, InputHandler, ReleaseDetection};
 use crate::render::{Rasterizer, RenderOptions, RendererKind};
@@ -50,6 +51,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         emulator,
         InputHandler::new(release_detection),
         rasterizer,
+        ColorDepth::detect(),
         title,
     );
     let result = app.run(session.terminal_mut());
@@ -67,6 +69,7 @@ struct App<E> {
     emulator: E,
     input: InputHandler,
     rasterizer: Rasterizer,
+    color_depth: ColorDepth,
     title: String,
     pacer: FramePacer,
     fps: FpsCounter,
@@ -76,12 +79,19 @@ struct App<E> {
 }
 
 impl<E: Emulator> App<E> {
-    fn new(emulator: E, input: InputHandler, rasterizer: Rasterizer, title: String) -> Self {
+    fn new(
+        emulator: E,
+        input: InputHandler,
+        rasterizer: Rasterizer,
+        color_depth: ColorDepth,
+        title: String,
+    ) -> Self {
         let now = Instant::now();
         Self {
             emulator,
             input,
             rasterizer,
+            color_depth,
             title,
             pacer: FramePacer::new(frame_duration(), MAX_CATCH_UP_FRAMES, now),
             fps: FpsCounter::new(now),
@@ -180,7 +190,8 @@ impl<E: Emulator> App<E> {
         };
         let screen = self.emulator.frame();
         let rasterizer = &mut self.rasterizer;
-        terminal.draw(|frame| ui::draw(frame, rasterizer, &screen, &status))?;
+        let color_depth = self.color_depth;
+        terminal.draw(|frame| ui::draw(frame, rasterizer, color_depth, &screen, &status))?;
         self.needs_redraw = false;
         Ok(())
     }
@@ -231,6 +242,7 @@ mod tests {
             FakeEmulator::new(),
             InputHandler::new(ReleaseDetection::Events),
             rasterizer,
+            ColorDepth::TrueColor,
             "TEST".to_owned(),
         )
     }

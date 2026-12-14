@@ -90,7 +90,7 @@ mod tests {
     fn defaults() {
         let config = Args::parse_from(["ascii-gameboy", "game.gb"]).into_config();
         assert_eq!(config.rom, PathBuf::from("game.gb"));
-        assert_eq!(config.renderer, RendererKind::Ascii);
+        assert_eq!(config.renderer, RendererKind::HalfBlock);
         assert_eq!(config.saves, SavePolicy::Enabled);
         assert_eq!(config.hold_timeouts, HoldTimeouts::default());
         assert!((config.cell_height_to_width - 2.0).abs() < f64::EPSILON);

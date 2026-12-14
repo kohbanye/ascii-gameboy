@@ -1,8 +1,10 @@
 mod ascii;
+mod half_block;
 mod layout;
 mod sampler;
 
 pub use self::ascii::AsciiRenderer;
+pub use self::half_block::HalfBlockRenderer;
 pub use self::layout::GridSize;
 use self::sampler::Sampler;
 use crate::frame::{FrameView, Rgb};
@@ -60,8 +62,10 @@ pub trait Renderer {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum RendererKind {
-    /// Density ramp of ASCII characters, one pixel per cell.
+    /// Grey half blocks, two pixels per cell (needs colour support).
     #[default]
+    HalfBlock,
+    /// Density ramp of ASCII characters, one pixel per cell.
     Ascii,
 }
 
@@ -73,6 +77,7 @@ pub struct RenderOptions {
 impl RendererKind {
     pub fn build(self, options: RenderOptions) -> Box<dyn Renderer> {
         match self {
+            Self::HalfBlock => Box::new(HalfBlockRenderer::new(options.invert)),
             Self::Ascii => Box::new(AsciiRenderer::new(options.invert)),
         }
     }
