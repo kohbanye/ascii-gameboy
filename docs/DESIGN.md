@@ -38,7 +38,8 @@ Findings from reading the 0.1.5 sources that shape this design:
   With `Some(rom_path)` the controller matching the header is used, and battery-backed
   cartridges write `<rom>.gbsave` when dropped.
 - **`frame()`**: runs the CPU until the GPU sets its `updated` flag, so it does not return while
-  the LCD is off.
+  the LCD is off (confirmed with a test ROM). The adapter therefore drives the public
+  `gameboy::cpu::core::Cpu` directly instead of the `Gameboy` wrapper (§4.1).
 - **CGB**: the core always initialises with `new_cgb`, so the output may be colour RGB.
 
 ## 3. Architecture
@@ -108,7 +109,11 @@ pub trait Emulator {
 }
 ```
 
-- `GameboyCore` implements `Emulator` and converts `Button` to `KeypadKey`.
+- `GameboyCore` implements `Emulator` and converts `Button` to `KeypadKey`. It owns the crate's
+  public `Cpu` rather than the `Gameboy` wrapper. `step_frame` runs the CPU until the screen is
+  redrawn or one frame's worth of cycles (70224) has passed, whichever comes first. With the LCD
+  on this matches `Gameboy::frame`; with the LCD off it still returns on time, so input and
+  quitting keep working.
 - **ROM validation (`rom.rs`)**: to keep `Gameboy::new` from panicking, check the following up
   front and return an `EmulatorError` instead:
   - the ROM is at least 0x150 bytes long;
@@ -291,7 +296,7 @@ third-party ROM is needed.
 
 | Risk | Mitigation |
 | --- | --- |
-| `frame()` does not return while the LCD is off, freezing input and drawing | Check with real ROMs. If it is a problem, propose a fix upstream or drive the public `gameboy::cpu::core::Cpu` directly with a cycle cap. The change stays inside `emulator` |
+| `frame()` does not return while the LCD is off, freezing input and drawing | Confirmed; resolved by driving the public `Cpu` with a per-frame cycle cap (§4.1). Covered by a test with an LCD-off ROM. Worth proposing upstream |
 | Panics inside the crate (unimplemented opcodes, HDMA, ...) | At start-up, `catch_unwind` turns them into errors. At run time the panic hook restores the terminal before exiting |
 | Fallback mode feels sluggish (long presses start late, releases lag) | Show the current mode in the status line, list supported terminals in the README, and make it tunable with `--initial-hold-ms` / `--repeat-hold-ms` |
 | Slow terminal output | Covered by ratatui's diffing and frame skipping |

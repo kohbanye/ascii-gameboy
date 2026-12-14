@@ -44,13 +44,30 @@ const PROGRAM: &[u8] = &[
     0x18, 0xEC,       // 0x17F  JR main
 ];
 
-/// Builds the test ROM with a valid header (no cartridge controller, 32 KiB).
+/// A program that switches the LCD off and then spins forever.
+#[rustfmt::skip]
+const LCD_OFF_PROGRAM: &[u8] = &[
+    0xAF,             // 0x150  XOR A
+    0xE0, 0x40,       // 0x151  LDH (0xFF40), A
+    0x18, 0xFE,       // 0x153  spin: JR spin
+];
+
+/// Builds the stripe test ROM with a valid header (no cartridge controller, 32 KiB).
 pub(crate) fn build() -> Vec<u8> {
+    with_program(PROGRAM)
+}
+
+/// Builds a ROM that keeps the LCD switched off.
+pub(crate) fn build_lcd_off() -> Vec<u8> {
+    with_program(LCD_OFF_PROGRAM)
+}
+
+fn with_program(program: &[u8]) -> Vec<u8> {
     let mut rom = vec![0; ROM_SIZE];
     // NOP; JP 0x0150
     rom[ENTRY_POINT..ENTRY_POINT + 4].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]);
     rom[0x134..0x134 + TITLE.len()].copy_from_slice(TITLE);
-    rom[PROGRAM_START..PROGRAM_START + PROGRAM.len()].copy_from_slice(PROGRAM);
+    rom[PROGRAM_START..PROGRAM_START + program.len()].copy_from_slice(program);
     fix_header_checksum(&mut rom);
     rom
 }

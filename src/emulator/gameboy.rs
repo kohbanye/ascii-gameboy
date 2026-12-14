@@ -5,7 +5,7 @@ use std::fmt;
 use std::panic;
 
 use gameboy::KeypadKey;
-use gameboy::gameboy::Gameboy;
+use gameboy::cpu::core::Cpu;
 
 use super::{Button, Emulator, EmulatorError, Rom};
 use crate::frame::{FrameView, SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -20,9 +20,18 @@ pub enum SavePolicy {
     Disabled,
 }
 
+/// Clock cycles in one frame when the LCD is on (154 lines × 456 cycles).
+const CYCLES_PER_FRAME: u32 = 70_224;
+
 /// A Game Boy powered by the `gameboy` crate.
+///
+/// The crate's `Gameboy` wrapper is bypassed in favour of its public `Cpu`:
+/// `Gameboy::frame` runs until the screen is redrawn, which never happens
+/// while a game keeps the LCD off, and would freeze input and quitting with
+/// it. [`Emulator::step_frame`] instead also stops after one frame's worth of
+/// cycles.
 pub struct GameboyCore {
-    inner: Gameboy,
+    cpu: Cpu<'static>,
 }
 
 impl GameboyCore {
@@ -39,27 +48,35 @@ impl GameboyCore {
             SavePolicy::Enabled => Some(path),
             SavePolicy::Disabled => None,
         };
-        let inner = catch_panic(move || Gameboy::new(data, save_path))
-            .map_err(EmulatorError::CoreRejected)?;
-        Ok(Self { inner })
+        let cpu =
+            catch_panic(move || Cpu::new(data, save_path)).map_err(EmulatorError::CoreRejected)?;
+        Ok(Self { cpu })
     }
 }
 
 impl Emulator for GameboyCore {
     fn step_frame(&mut self) {
-        self.inner.frame();
+        let mut cycles = 0;
+        while cycles < CYCLES_PER_FRAME {
+            cycles += self.cpu.do_cycle();
+            let gpu = &mut self.cpu.memory.gpu;
+            if std::mem::take(&mut gpu.updated) {
+                break;
+            }
+        }
     }
 
     fn frame(&self) -> FrameView<'_> {
-        FrameView::new(SCREEN_WIDTH, SCREEN_HEIGHT, self.inner.image())
+        FrameView::new(SCREEN_WIDTH, SCREEN_HEIGHT, &self.cpu.memory.gpu.data[..])
     }
 
     fn set_button(&mut self, button: Button, pressed: bool) {
         let key = keypad_key(button);
+        let keypad = &mut self.cpu.memory.keypad;
         if pressed {
-            self.inner.keydown(key);
+            keypad.keydown(key);
         } else {
-            self.inner.keyup(key);
+            keypad.keyup(key);
         }
     }
 }
@@ -152,6 +169,24 @@ mod tests {
         assert!(
             core.frame().luma(0, 0) < 64,
             "releasing A restores the palette"
+        );
+    }
+
+    #[test]
+    fn step_frame_returns_while_lcd_is_off() {
+        let (done, finished) = std::sync::mpsc::channel();
+        // The core is built inside the thread because it is not `Send` on every platform.
+        std::thread::spawn(move || {
+            let rom = Rom::from_bytes(test_rom::build_lcd_off(), "lcd-off.gb").unwrap();
+            let mut core = GameboyCore::new(rom, SavePolicy::Disabled).unwrap();
+            run_frames(&mut core, 3);
+            done.send(()).unwrap();
+        });
+        assert!(
+            finished
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .is_ok(),
+            "step_frame did not return with the LCD off"
         );
     }
 
