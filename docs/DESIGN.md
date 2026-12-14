@@ -176,8 +176,6 @@ maps bright to space. `--invert` reverses it.
   the previous frame, which keeps output small at 60 fps, and makes resizing easy.
 - `ScreenWidget` writes the `CellGrid` into the `Buffer`, centred in the drawable area. The last
   line is a status line with FPS, key help and the key-release detection mode.
-- If the terminal is too small to draw anything, only a "please enlarge the terminal" message is
-  shown.
 
 ### 4.5 `input`: keyboard input
 
