@@ -201,6 +201,8 @@ maps bright to space. `--invert` reverses it.
 
 - **Enhanced mode**: when crossterm's `supports_keyboard_enhancement()` returns true (kitty,
   WezTerm, foot, Ghostty, ...), enable `REPORT_EVENT_TYPES` and use real press/release events.
+  `REPORT_ALL_KEYS_AS_ESCAPE_CODES` is required too: without it Enter, Tab and Backspace are
+  sent as legacy bytes with no release events, leaving Start and Select stuck.
 - **Fallback mode**: on other terminals, every press or auto-repeat extends a deadline, and the
   button counts as released once the deadline passes. The OS waits 250–500 ms before the first
   auto-repeat, so the first deadline is long (500 ms by default) and later ones are short

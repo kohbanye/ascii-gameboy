@@ -21,6 +21,17 @@ use ratatui::crossterm::terminal::{
 /// The ratatui terminal type used by the application.
 pub type Tui = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
+/// Keyboard protocol features requested from terminals that support them.
+///
+/// `REPORT_EVENT_TYPES` alone is not enough: Enter, Tab and Backspace still
+/// arrive as legacy bytes without release events, which would leave Start and
+/// Select pressed forever. `REPORT_ALL_KEYS_AS_ESCAPE_CODES` makes every key
+/// report its release.
+const KEYBOARD_FLAGS: KeyboardEnhancementFlags =
+    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        .union(KeyboardEnhancementFlags::REPORT_EVENT_TYPES)
+        .union(KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES);
+
 /// Whether keyboard enhancement flags were pushed and must be popped on restore.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
@@ -54,13 +65,7 @@ impl TerminalSession {
         execute!(out, EnterAlternateScreen, Hide, EnableFocusChange)?;
 
         if supports_keyboard_enhancement().unwrap_or(false) {
-            execute!(
-                out,
-                PushKeyboardEnhancementFlags(
-                    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                        | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                )
-            )?;
+            execute!(out, PushKeyboardEnhancementFlags(KEYBOARD_FLAGS))?;
             KEYBOARD_ENHANCED.store(true, Ordering::SeqCst);
         }
         session.terminal.clear()?;
