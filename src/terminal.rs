@@ -1,5 +1,3 @@
-//! Setting up the terminal for full-screen drawing and restoring it afterwards.
-
 use std::io::{self, BufWriter, Stdout, Write};
 use std::panic;
 use std::sync::Once;
@@ -18,64 +16,48 @@ use ratatui::crossterm::terminal::{
     supports_keyboard_enhancement,
 };
 
-/// The ratatui terminal type used by the application.
 pub type Tui = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
-/// Keyboard protocol features requested from terminals that support them.
-///
-/// `REPORT_EVENT_TYPES` alone is not enough: Enter, Tab and Backspace still
-/// arrive as legacy bytes without release events, which would leave Start and
-/// Select pressed forever. `REPORT_ALL_KEYS_AS_ESCAPE_CODES` makes every key
-/// report its release.
+// REPORT_EVENT_TYPES alone still sends Enter, Tab and Backspace as legacy bytes
+// without release events, which would leave Start and Select stuck.
 const KEYBOARD_FLAGS: KeyboardEnhancementFlags =
     KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
         .union(KeyboardEnhancementFlags::REPORT_EVENT_TYPES)
         .union(KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES);
 
-/// Whether keyboard enhancement flags were pushed and must be popped on restore.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
 
-/// Puts the terminal into full-screen mode for as long as it is alive.
-///
-/// Dropping the session, returning early with an error, or panicking all
-/// restore the terminal to its previous state.
 pub struct TerminalSession {
     terminal: Tui,
+    reports_key_releases: bool,
 }
 
 impl TerminalSession {
-    /// Enters raw mode and the alternate screen, and enables release
-    /// reporting where the terminal supports it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the terminal cannot be configured. Any step
-    /// already applied is undone.
     pub fn start() -> io::Result<Self> {
         install_panic_hook();
-
-        // Created first so that a failure in a later step still restores
-        // whatever was changed before it.
         let mut session = Self {
             terminal: Terminal::new(CrosstermBackend::new(BufWriter::new(io::stdout())))?,
+            reports_key_releases: false,
         };
-        enable_raw_mode()?;
-        let out = session.terminal.backend_mut();
-        execute!(out, EnterAlternateScreen, Hide, EnableFocusChange)?;
-
-        if supports_keyboard_enhancement().unwrap_or(false) {
-            execute!(out, PushKeyboardEnhancementFlags(KEYBOARD_FLAGS))?;
-            KEYBOARD_ENHANCED.store(true, Ordering::SeqCst);
-        }
-        session.terminal.clear()?;
+        session.enter_full_screen()?;
         Ok(session)
     }
 
-    /// Whether the terminal reports key releases.
-    #[must_use]
+    fn enter_full_screen(&mut self) -> io::Result<()> {
+        enable_raw_mode()?;
+        let out = self.terminal.backend_mut();
+        execute!(out, EnterAlternateScreen, Hide, EnableFocusChange)?;
+        if supports_keyboard_enhancement().unwrap_or(false) {
+            execute!(out, PushKeyboardEnhancementFlags(KEYBOARD_FLAGS))?;
+            KEYBOARD_ENHANCED.store(true, Ordering::SeqCst);
+            self.reports_key_releases = true;
+        }
+        self.terminal.clear()
+    }
+
     pub fn reports_key_releases(&self) -> bool {
-        KEYBOARD_ENHANCED.load(Ordering::SeqCst)
+        self.reports_key_releases
     }
 
     pub fn terminal_mut(&mut self) -> &mut Tui {
@@ -98,10 +80,6 @@ impl std::fmt::Debug for TerminalSession {
     }
 }
 
-/// Undoes every change made by [`TerminalSession::start`].
-///
-/// Each step is attempted even if an earlier one fails, so that as much of
-/// the terminal state as possible is recovered. Calling it twice is harmless.
 fn restore() {
     let mut out = io::stdout();
     if KEYBOARD_ENHANCED.swap(false, Ordering::SeqCst) {
@@ -111,8 +89,6 @@ fn restore() {
     let _ = disable_raw_mode();
 }
 
-/// Restores the terminal before the panic message is printed, so that the
-/// message is visible instead of being lost in the alternate screen.
 fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let previous = panic::take_hook();

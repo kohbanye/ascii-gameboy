@@ -1,5 +1,3 @@
-//! Command-line arguments.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -45,7 +43,6 @@ pub struct Args {
 }
 
 impl Args {
-    #[must_use]
     pub fn into_config(self) -> Config {
         Config {
             rom: self.rom,
@@ -53,15 +50,15 @@ impl Args {
             render_options: RenderOptions {
                 invert: self.invert,
             },
-            cell_aspect: self.cell_aspect,
+            cell_height_to_width: self.cell_aspect,
             saves: if self.no_save {
                 SavePolicy::Disabled
             } else {
                 SavePolicy::Enabled
             },
             hold_timeouts: HoldTimeouts {
-                initial: Duration::from_millis(self.initial_hold_ms),
-                repeat: Duration::from_millis(self.repeat_hold_ms),
+                after_first_press: Duration::from_millis(self.initial_hold_ms),
+                after_repeat: Duration::from_millis(self.repeat_hold_ms),
             },
         }
     }
@@ -96,7 +93,7 @@ mod tests {
         assert_eq!(config.renderer, RendererKind::Ascii);
         assert_eq!(config.saves, SavePolicy::Enabled);
         assert_eq!(config.hold_timeouts, HoldTimeouts::default());
-        assert!((config.cell_aspect - 2.0).abs() < f64::EPSILON);
+        assert!((config.cell_height_to_width - 2.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -114,8 +111,11 @@ mod tests {
         .into_config();
         assert!(config.render_options.invert);
         assert_eq!(config.saves, SavePolicy::Disabled);
-        assert!((config.cell_aspect - 2.5).abs() < f64::EPSILON);
-        assert_eq!(config.hold_timeouts.repeat, Duration::from_millis(200));
+        assert!((config.cell_height_to_width - 2.5).abs() < f64::EPSILON);
+        assert_eq!(
+            config.hold_timeouts.after_repeat,
+            Duration::from_millis(200)
+        );
     }
 
     #[test]

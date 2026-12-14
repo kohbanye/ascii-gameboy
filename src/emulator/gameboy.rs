@@ -1,5 +1,3 @@
-//! [`Emulator`] implementation backed by the `gameboy` crate.
-
 use std::any::Any;
 use std::fmt;
 use std::panic;
@@ -10,46 +8,31 @@ use gameboy::cpu::core::Cpu;
 use super::{Button, Emulator, EmulatorError, Rom};
 use crate::frame::{FrameView, SCREEN_HEIGHT, SCREEN_WIDTH};
 
-/// Whether battery-backed cartridge RAM is persisted next to the ROM.
+const CYCLES_PER_FRAME: u32 = 154 * 456;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SavePolicy {
-    /// Load `<rom>.gbsave` at start-up and write it back on exit.
     #[default]
     Enabled,
-    /// Never touch the file system.
     Disabled,
 }
 
-/// Clock cycles in one frame when the LCD is on (154 lines × 456 cycles).
-const CYCLES_PER_FRAME: u32 = 70_224;
-
-/// A Game Boy powered by the `gameboy` crate.
-///
-/// The crate's `Gameboy` wrapper is bypassed in favour of its public `Cpu`:
-/// `Gameboy::frame` runs until the screen is redrawn, which never happens
-/// while a game keeps the LCD off, and would freeze input and quitting with
-/// it. [`Emulator::step_frame`] instead also stops after one frame's worth of
-/// cycles.
+// Drives the crate's `Cpu` rather than its `Gameboy` wrapper: `Gameboy::frame`
+// never returns while a game keeps the LCD off, which would freeze the app.
 pub struct GameboyCore {
     cpu: Cpu<'static>,
 }
 
 impl GameboyCore {
-    /// Boots `rom`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the core fails to initialise for this ROM.
     pub fn new(rom: Rom, saves: SavePolicy) -> Result<Self, EmulatorError> {
         let (data, path) = rom.into_parts();
-        // With a path the core picks the controller from the header and enables
-        // saves; without one it treats every cartridge as MBC3 without RAM saving.
+        // Without a path the core also ignores the cartridge type and emulates MBC3.
         let save_path = match saves {
             SavePolicy::Enabled => Some(path),
             SavePolicy::Disabled => None,
         };
-        let cpu =
-            catch_panic(move || Cpu::new(data, save_path)).map_err(EmulatorError::CoreRejected)?;
+        let cpu = catch_panic_silently(move || Cpu::new(data, save_path))
+            .map_err(EmulatorError::CoreRejected)?;
         Ok(Self { cpu })
     }
 }
@@ -59,8 +42,8 @@ impl Emulator for GameboyCore {
         let mut cycles = 0;
         while cycles < CYCLES_PER_FRAME {
             cycles += self.cpu.do_cycle();
-            let gpu = &mut self.cpu.memory.gpu;
-            if std::mem::take(&mut gpu.updated) {
+            let screen_redrawn = std::mem::take(&mut self.cpu.memory.gpu.updated);
+            if screen_redrawn {
                 break;
             }
         }
@@ -100,11 +83,7 @@ fn keypad_key(button: Button) -> KeypadKey {
     }
 }
 
-/// Runs `f`, turning a panic into an error message.
-///
-/// The default panic hook is silenced meanwhile so the message is reported
-/// once, through the returned error, instead of also being printed to stderr.
-fn catch_panic<T>(f: impl FnOnce() -> T + panic::UnwindSafe) -> Result<T, String> {
+fn catch_panic_silently<T>(f: impl FnOnce() -> T + panic::UnwindSafe) -> Result<T, String> {
     let previous_hook = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
     let result = panic::catch_unwind(f);
@@ -128,7 +107,11 @@ mod tests {
     use crate::test_rom;
 
     fn boot_test_rom() -> GameboyCore {
-        let rom = Rom::from_bytes(test_rom::build(), "test.gb").unwrap();
+        let rom = Rom::from_bytes(
+            test_rom::build_stripes_inverted_while_a_is_held(),
+            "test.gb",
+        )
+        .unwrap();
         GameboyCore::new(rom, SavePolicy::Disabled).unwrap()
     }
 
@@ -175,7 +158,6 @@ mod tests {
     #[test]
     fn step_frame_returns_while_lcd_is_off() {
         let (done, finished) = std::sync::mpsc::channel();
-        // The core is built inside the thread because it is not `Send` on every platform.
         std::thread::spawn(move || {
             let rom = Rom::from_bytes(test_rom::build_lcd_off(), "lcd-off.gb").unwrap();
             let mut core = GameboyCore::new(rom, SavePolicy::Disabled).unwrap();
@@ -192,7 +174,7 @@ mod tests {
 
     #[test]
     fn panic_becomes_error() {
-        let result = catch_panic(|| -> () { panic!("boom") });
+        let result = catch_panic_silently(|| -> () { panic!("boom") });
         assert_eq!(result.unwrap_err(), "boom");
     }
 }

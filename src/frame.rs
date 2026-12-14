@@ -1,13 +1,8 @@
-//! Read-only access to an emulator's screen buffer.
-
-/// Width of the Game Boy screen in pixels.
 pub const SCREEN_WIDTH: usize = 160;
-/// Height of the Game Boy screen in pixels.
 pub const SCREEN_HEIGHT: usize = 144;
 
 const BYTES_PER_PIXEL: usize = 4;
 
-/// An RGB colour with 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb {
     pub r: u8,
@@ -16,16 +11,26 @@ pub struct Rgb {
 }
 
 impl Rgb {
-    /// Perceived brightness using the ITU-R BT.601 weights.
-    #[must_use]
+    pub fn grey(luma: u8) -> Self {
+        Self {
+            r: luma,
+            g: luma,
+            b: luma,
+        }
+    }
+
     pub fn luma(self) -> u8 {
-        let weighted = 299 * u32::from(self.r) + 587 * u32::from(self.g) + 114 * u32::from(self.b);
-        // The weights sum to 1000, so the rounded quotient always fits in a u8.
-        u8::try_from((weighted + 500) / 1000).unwrap_or(u8::MAX)
+        const BT601_WEIGHTS: [u32; 3] = [299, 587, 114];
+        const WEIGHT_SUM: u32 = 1000;
+        let weighted: u32 = [self.r, self.g, self.b]
+            .into_iter()
+            .zip(BT601_WEIGHTS)
+            .map(|(channel, weight)| u32::from(channel) * weight)
+            .sum();
+        u8::try_from((weighted + WEIGHT_SUM / 2) / WEIGHT_SUM).unwrap_or(u8::MAX)
     }
 }
 
-/// A borrowed view of an RGBA frame buffer laid out in row-major order.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameView<'a> {
     width: usize,
@@ -34,12 +39,6 @@ pub struct FrameView<'a> {
 }
 
 impl<'a> FrameView<'a> {
-    /// Wraps an RGBA buffer of `width * height` pixels.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `rgba` does not hold exactly `width * height` pixels.
-    #[must_use]
     pub fn new(width: usize, height: usize, rgba: &'a [u8]) -> Self {
         assert_eq!(
             rgba.len(),
@@ -53,22 +52,14 @@ impl<'a> FrameView<'a> {
         }
     }
 
-    #[must_use]
     pub fn width(&self) -> usize {
         self.width
     }
 
-    #[must_use]
     pub fn height(&self) -> usize {
         self.height
     }
 
-    /// Colour of the pixel at (`x`, `y`).
-    ///
-    /// # Panics
-    ///
-    /// Panics if the coordinates are outside the frame.
-    #[must_use]
     pub fn rgb(&self, x: usize, y: usize) -> Rgb {
         assert!(
             x < self.width && y < self.height,
@@ -82,15 +73,17 @@ impl<'a> FrameView<'a> {
         }
     }
 
-    /// Brightness of the pixel at (`x`, `y`), from 0 (black) to 255 (white).
-    ///
-    /// # Panics
-    ///
-    /// Panics if the coordinates are outside the frame.
-    #[must_use]
     pub fn luma(&self, x: usize, y: usize) -> u8 {
         self.rgb(x, y).luma()
     }
+}
+
+#[cfg(test)]
+pub fn grey_rgba(lumas: &[u8]) -> Vec<u8> {
+    lumas
+        .iter()
+        .flat_map(|&luma| [luma, luma, luma, u8::MAX])
+        .collect()
 }
 
 #[cfg(test)]
@@ -121,9 +114,8 @@ mod tests {
 
     #[test]
     fn reads_pixels_in_row_major_order() {
-        // 2x2 frame: each pixel's red channel holds its index.
-        let rgba = [0, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255];
-        let frame = FrameView::new(2, 2, &rgba);
+        let red_channel_holds_index = [0, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255];
+        let frame = FrameView::new(2, 2, &red_channel_holds_index);
         assert_eq!(frame.rgb(1, 0).r, 1);
         assert_eq!(frame.rgb(0, 1).r, 2);
         assert_eq!(frame.rgb(1, 1).r, 3);

@@ -1,5 +1,3 @@
-//! Laying out the emulator screen and the status line with ratatui.
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -14,7 +12,6 @@ use crate::render::{CellGrid, GridSize, Rasterizer};
 const KEY_HELP: &str =
     "move: arrows/WASD  A: Z/K  B: X/J  Start: Enter  Select: C  pause: P  quit: Q";
 
-/// Everything shown in the status line.
 #[derive(Debug, Clone)]
 pub struct Status<'a> {
     pub title: &'a str,
@@ -23,7 +20,6 @@ pub struct Status<'a> {
     pub release_detection: ReleaseDetection,
 }
 
-/// Draws the emulator screen above a one-line status bar.
 pub fn draw(
     frame: &mut Frame<'_>,
     rasterizer: &mut Rasterizer,
@@ -62,7 +58,6 @@ fn status_line(status: &Status<'_>) -> Line<'static> {
     ])
 }
 
-/// Paints a [`CellGrid`] centred in its area.
 struct ScreenWidget<'a> {
     grid: &'a CellGrid,
 }
@@ -101,10 +96,11 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     use super::*;
+    use crate::frame::grey_rgba;
     use crate::render::{RenderOptions, RendererKind};
 
-    fn render_to_lines(width: u16, height: u16, pixels: &[u8]) -> Vec<String> {
-        let rgba: Vec<u8> = pixels.iter().flat_map(|&l| [l, l, l, 255]).collect();
+    fn render_to_lines(width: u16, height: u16, lumas_4x2: &[u8]) -> Vec<String> {
+        let rgba = grey_rgba(lumas_4x2);
         let screen = FrameView::new(4, 2, &rgba);
         let mut rasterizer =
             Rasterizer::new(RendererKind::Ascii.build(RenderOptions::default()), 1.0);
@@ -127,8 +123,12 @@ mod tests {
 
     #[test]
     fn centres_the_screen_above_the_status_line() {
-        // A 4x2 frame: black left half, white right half.
-        let lines = render_to_lines(8, 3, &[0, 0, 255, 255, 0, 0, 255, 255]);
+        #[rustfmt::skip]
+        let black_left_half = [
+            0, 0, 255, 255,
+            0, 0, 255, 255,
+        ];
+        let lines = render_to_lines(8, 3, &black_left_half);
         assert_eq!(lines[0], "  @@    ");
         assert_eq!(lines[1], "  @@    ");
         assert!(lines[2].contains("59.7"), "{:?}", lines[2]);

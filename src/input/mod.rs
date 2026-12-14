@@ -1,9 +1,3 @@
-//! Translating terminal key events into emulator actions.
-//!
-//! [`InputHandler`] is fed terminal events and the current time and answers
-//! with [`Action`]s; it never reads from the terminal itself, which keeps it
-//! deterministic and testable.
-
 mod hold;
 mod keymap;
 
@@ -16,7 +10,6 @@ pub use self::hold::{HoldTimeouts, ReleaseDetection};
 use self::keymap::Command;
 use crate::emulator::Button;
 
-/// What the application should do in response to input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Press(Button),
@@ -25,27 +18,22 @@ pub enum Action {
     Quit,
 }
 
-/// Turns key events into button presses and releases.
 #[derive(Debug, Clone)]
 pub struct InputHandler {
     tracker: HoldTracker,
 }
 
 impl InputHandler {
-    #[must_use]
     pub fn new(detection: ReleaseDetection) -> Self {
         Self {
             tracker: HoldTracker::new(detection),
         }
     }
 
-    /// How key releases are detected.
-    #[must_use]
     pub fn release_detection(&self) -> ReleaseDetection {
         self.tracker.detection()
     }
 
-    /// Handles one terminal event received at `now`, appending resulting actions to `actions`.
     pub fn handle_event(&mut self, event: &Event, now: Instant, actions: &mut Vec<Action>) {
         match event {
             Event::Key(key) => {
@@ -54,12 +42,12 @@ impl InputHandler {
                 };
                 match (command, key.kind) {
                     (Command::Button(button), KeyEventKind::Press | KeyEventKind::Repeat) => {
-                        if self.tracker.press(button, now) {
+                        if self.tracker.press_starts_hold(button, now) {
                             actions.push(Action::Press(button));
                         }
                     }
                     (Command::Button(button), KeyEventKind::Release) => {
-                        if self.tracker.release(button) {
+                        if self.tracker.release_ends_hold(button) {
                             actions.push(Action::Release(button));
                         }
                     }
@@ -70,18 +58,15 @@ impl InputHandler {
                     _ => {}
                 }
             }
-            // Release events never arrive for keys let go while unfocused.
             Event::FocusLost => self.release_all(actions),
             _ => {}
         }
     }
 
-    /// Releases buttons whose hold time ran out by `now`.
-    pub fn expire(&mut self, now: Instant, actions: &mut Vec<Action>) {
+    pub fn release_expired_holds(&mut self, now: Instant, actions: &mut Vec<Action>) {
         actions.extend(self.tracker.expire(now).map(Action::Release));
     }
 
-    /// Releases every held button.
     pub fn release_all(&mut self, actions: &mut Vec<Action>) {
         actions.extend(self.tracker.release_all().map(Action::Release));
     }
@@ -132,8 +117,8 @@ mod tests {
     #[test]
     fn fallback_releases_after_timeout() {
         let timeouts = HoldTimeouts {
-            initial: Duration::from_millis(500),
-            repeat: Duration::from_millis(150),
+            after_first_press: Duration::from_millis(500),
+            after_repeat: Duration::from_millis(150),
         };
         let mut handler = InputHandler::new(ReleaseDetection::Timeout(timeouts));
         let start = Instant::now();
@@ -145,9 +130,9 @@ mod tests {
         );
 
         let mut actions = Vec::new();
-        handler.expire(start + Duration::from_millis(499), &mut actions);
+        handler.release_expired_holds(start + Duration::from_millis(499), &mut actions);
         assert_eq!(actions, []);
-        handler.expire(start + Duration::from_millis(500), &mut actions);
+        handler.release_expired_holds(start + Duration::from_millis(500), &mut actions);
         assert_eq!(actions, [Action::Release(Button::Up)]);
     }
 

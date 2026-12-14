@@ -9,7 +9,6 @@ lint:
 test:
 	cargo test --all-targets
 
-# Everything CI runs: formatting, lints and tests.
 check:
 	cargo fmt --all -- --check
 	$(MAKE) lint

@@ -1,5 +1,3 @@
-//! The main loop: input, emulation at hardware speed, and drawing.
-
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -14,33 +12,24 @@ use crate::terminal::{TerminalSession, Tui};
 use crate::timing::{FpsCounter, FramePacer, frame_duration};
 use crate::ui::{self, Status};
 
-/// Frames emulated at most in one go when the loop falls behind.
 const MAX_CATCH_UP_FRAMES: u32 = 4;
 
-/// Everything needed to start the application.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub rom: PathBuf,
     pub renderer: RendererKind,
     pub render_options: RenderOptions,
-    /// Terminal cell height divided by its width.
-    pub cell_aspect: f64,
+    pub cell_height_to_width: f64,
     pub saves: SavePolicy,
-    /// Used when the terminal does not report key releases.
     pub hold_timeouts: HoldTimeouts,
 }
 
-/// Loads the ROM, takes over the terminal and runs until the user quits.
-///
-/// # Errors
-///
-/// Returns an error if the ROM cannot be started or the terminal fails.
 pub fn run(config: Config) -> anyhow::Result<()> {
     let Config {
         rom,
         renderer,
         render_options,
-        cell_aspect,
+        cell_height_to_width,
         saves,
         hold_timeouts,
     } = config;
@@ -55,7 +44,7 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     } else {
         ReleaseDetection::Timeout(hold_timeouts)
     };
-    let rasterizer = Rasterizer::new(renderer.build(render_options), cell_aspect);
+    let rasterizer = Rasterizer::new(renderer.build(render_options), cell_height_to_width);
 
     let mut app = App::new(
         emulator,
@@ -63,12 +52,11 @@ pub fn run(config: Config) -> anyhow::Result<()> {
         rasterizer,
         title,
     );
-    app.run(session.terminal_mut())
-        .context("terminal I/O failed")
-    // `session` is dropped here, restoring the terminal before any error is printed.
+    let result = app.run(session.terminal_mut());
+    drop(session);
+    result.context("terminal I/O failed")
 }
 
-/// Whether the main loop should keep going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flow {
     Continue,
@@ -105,42 +93,43 @@ impl<E: Emulator> App<E> {
 
     fn run(&mut self, terminal: &mut Tui) -> io::Result<()> {
         loop {
-            self.wait_for_events()?;
+            self.collect_events_until_next_frame()?;
             if self.process_input(Instant::now()) == Flow::Quit {
                 return Ok(());
             }
-            self.advance(Instant::now());
+            self.emulate_due_frames(Instant::now());
             if self.needs_redraw {
                 self.draw(terminal)?;
             }
         }
     }
 
-    /// Feeds terminal events to the input handler until the next frame is due.
-    fn wait_for_events(&mut self) -> io::Result<()> {
-        let mut timeout = self
+    fn collect_events_until_next_frame(&mut self) -> io::Result<()> {
+        let until_next_frame = self
             .pacer
             .next_deadline()
             .saturating_duration_since(Instant::now());
-        while event::poll(timeout)? {
-            let event = event::read()?;
-            if matches!(event, Event::Resize(..)) {
-                self.needs_redraw = true;
+        if event::poll(until_next_frame)? {
+            self.handle_event(&event::read()?);
+            while event::poll(Duration::ZERO)? {
+                self.handle_event(&event::read()?);
             }
-            self.input
-                .handle_event(&event, Instant::now(), &mut self.actions);
-            // Drain whatever else is pending without waiting again.
-            timeout = Duration::ZERO;
         }
         Ok(())
     }
 
-    /// Applies pending input actions to the emulator.
+    fn handle_event(&mut self, event: &Event) {
+        if matches!(event, Event::Resize(..)) {
+            self.needs_redraw = true;
+        }
+        self.input
+            .handle_event(event, Instant::now(), &mut self.actions);
+    }
+
     fn process_input(&mut self, now: Instant) -> Flow {
-        self.input.expire(now, &mut self.actions);
-        let mut actions = std::mem::take(&mut self.actions);
+        self.input.release_expired_holds(now, &mut self.actions);
         let mut flow = Flow::Continue;
-        for action in actions.drain(..) {
+        for action in std::mem::take(&mut self.actions) {
             match action {
                 Action::Press(button) => self.emulator.set_button(button, true),
                 Action::Release(button) => self.emulator.set_button(button, false),
@@ -148,30 +137,29 @@ impl<E: Emulator> App<E> {
                 Action::Quit => flow = Flow::Quit,
             }
         }
-        // Hand the allocation back for the next round.
-        self.actions = actions;
         flow
     }
 
     fn toggle_pause(&mut self, now: Instant) {
         self.paused = !self.paused;
         if self.paused {
-            // Buttons let go during the pause must not stay pressed afterwards.
-            let mut released = Vec::new();
-            self.input.release_all(&mut released);
-            for action in released {
-                if let Action::Release(button) = action {
-                    self.emulator.set_button(button, false);
-                }
-            }
+            self.release_all_buttons();
         }
         self.needs_redraw = true;
-        // Do not try to catch up on the time spent paused.
-        self.pacer.restart(now);
+        self.pacer.forget_backlog(now);
     }
 
-    /// Emulates the frames due at `now`.
-    fn advance(&mut self, now: Instant) {
+    fn release_all_buttons(&mut self) {
+        let mut released = Vec::new();
+        self.input.release_all(&mut released);
+        for action in released {
+            if let Action::Release(button) = action {
+                self.emulator.set_button(button, false);
+            }
+        }
+    }
+
+    fn emulate_due_frames(&mut self, now: Instant) {
         let due = self.pacer.due_frames(now);
         if self.paused || due == 0 {
             return;
@@ -179,7 +167,6 @@ impl<E: Emulator> App<E> {
         for _ in 0..due {
             self.emulator.step_frame();
         }
-        // Only the latest frame is drawn; skipped frames keep emulation at full speed.
         self.fps.tick(now);
         self.needs_redraw = true;
     }
@@ -205,7 +192,6 @@ mod tests {
     use crate::emulator::Button;
     use crate::frame::{FrameView, SCREEN_HEIGHT, SCREEN_WIDTH};
 
-    /// Records what the app asks of the emulator.
     struct FakeEmulator {
         frames: u32,
         pressed: Vec<Button>,
@@ -276,7 +262,7 @@ mod tests {
             .next_deadline()
             .checked_sub(frame_duration())
             .unwrap();
-        app.advance(start + frame_duration() * 3);
+        app.emulate_due_frames(start + frame_duration() * 3);
         assert_eq!(app.emulator.frames, 3);
         assert!(app.needs_redraw);
     }
@@ -298,7 +284,7 @@ mod tests {
         assert!(app.paused);
         assert!(app.emulator.pressed.is_empty());
 
-        app.advance(now + Duration::from_secs(1));
+        app.emulate_due_frames(now + Duration::from_secs(1));
         assert_eq!(app.emulator.frames, 0);
     }
 }

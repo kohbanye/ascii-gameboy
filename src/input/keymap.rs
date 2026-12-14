@@ -1,20 +1,7 @@
-//! The default key bindings.
-//!
-//! | Game Boy | Keys                    |
-//! |----------|-------------------------|
-//! | D-pad    | arrow keys, `W A S D`   |
-//! | A        | `Z`, `K`                |
-//! | B        | `X`, `J`                |
-//! | Start    | `Enter`                 |
-//! | Select   | `C`, `Backspace`        |
-//! | Pause    | `P`                     |
-//! | Quit     | `Q`, `Esc`, `Ctrl+C`    |
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::emulator::Button;
 
-/// What a key is bound to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Command {
     Button(Button),
@@ -22,7 +9,6 @@ pub(super) enum Command {
     Quit,
 }
 
-/// Looks up the command bound to `key`, if any.
 pub(super) fn command_for(key: &KeyEvent) -> Option<Command> {
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return matches!(key.code, KeyCode::Char('c' | 'C')).then_some(Command::Quit);

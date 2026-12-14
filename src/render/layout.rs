@@ -1,48 +1,47 @@
-//! Fitting the picture into the terminal while keeping its aspect ratio.
-
-/// A size measured in character cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GridSize {
     pub cols: usize,
     pub rows: usize,
 }
 
-/// Returns the largest grid that fits in `area` and shows a
-/// `frame_width` × `frame_height` picture without distortion.
-///
-/// `cell_aspect` is the height of a terminal cell divided by its width
-/// (about 2.0 for most fonts). The number of virtual pixels per cell does not
-/// matter here: it changes the detail, not the size on screen.
-#[must_use]
+impl GridSize {
+    fn is_empty(self) -> bool {
+        self.cols == 0 || self.rows == 0
+    }
+}
+
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "terminal and frame sizes are small and positive"
 )]
-pub fn fit(frame_width: usize, frame_height: usize, area: GridSize, cell_aspect: f64) -> GridSize {
-    if frame_width == 0 || frame_height == 0 || area.cols == 0 || area.rows == 0 {
+pub fn fit(
+    frame_width: usize,
+    frame_height: usize,
+    area: GridSize,
+    cell_height_to_width: f64,
+) -> GridSize {
+    if frame_width == 0 || frame_height == 0 || area.is_empty() {
         return GridSize::default();
     }
 
-    // Picture height divided by width, measured in cells.
-    let rows_per_col = frame_height as f64 / (frame_width as f64 * cell_aspect);
-
-    let rows_at_full_width = (area.cols as f64 * rows_per_col).round() as usize;
+    let picture_rows_per_col = frame_height as f64 / (frame_width as f64 * cell_height_to_width);
+    let rows_at_full_width = (area.cols as f64 * picture_rows_per_col).round() as usize;
     let size = if rows_at_full_width <= area.rows {
         GridSize {
             cols: area.cols,
             rows: rows_at_full_width,
         }
     } else {
-        let cols = (area.rows as f64 / rows_per_col).round() as usize;
+        let cols_at_full_height = (area.rows as f64 / picture_rows_per_col).round() as usize;
         GridSize {
-            cols: cols.min(area.cols),
+            cols: cols_at_full_height.min(area.cols),
             rows: area.rows,
         }
     };
 
-    if size.cols == 0 || size.rows == 0 {
+    if size.is_empty() {
         GridSize::default()
     } else {
         size
@@ -62,7 +61,6 @@ mod tests {
 
     #[test]
     fn limited_by_height() {
-        // 72 rows at aspect 2.0 hold the full 144 pixel lines across 160 columns.
         assert_eq!(
             fit_gb(300, 72),
             GridSize {

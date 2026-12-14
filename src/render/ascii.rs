@@ -1,33 +1,23 @@
-//! Plain ASCII output: one pixel per cell, drawn with a density ramp.
-
 use super::{Cell, CellShape, Renderer};
 
-/// Characters ordered from lightest to darkest.
-const RAMP: &[u8] = b" .:-=+*#%@";
+const LIGHT_TO_DARK: &[u8] = b" .:-=+*#%@";
 
-/// Draws each pixel as an ASCII character whose ink density matches its darkness.
-///
-/// The Game Boy background is usually white, so by default white maps to a
-/// space and black to `@`, which suits terminals with a dark background too:
-/// the picture reads as "ink" on the terminal background.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AsciiRenderer {
     invert: bool,
 }
 
 impl AsciiRenderer {
-    /// With `invert`, black maps to a space and white to `@`.
-    #[must_use]
     pub fn new(invert: bool) -> Self {
         Self { invert }
     }
 
     fn symbol(self, luma: u8) -> char {
         let darkness = if self.invert { luma } else { u8::MAX - luma };
-        let steps = RAMP.len() - 1;
-        let index =
-            (usize::from(darkness) * steps + usize::from(u8::MAX) / 2) / usize::from(u8::MAX);
-        char::from(RAMP[index])
+        let darkest_index = LIGHT_TO_DARK.len() - 1;
+        let max = usize::from(u8::MAX);
+        let index = (usize::from(darkness) * darkest_index + max / 2) / max;
+        char::from(LIGHT_TO_DARK[index])
     }
 }
 
@@ -39,14 +29,16 @@ impl Renderer for AsciiRenderer {
         }
     }
 
-    fn cell(&self, samples: &[u8]) -> Cell {
-        Cell::plain(self.symbol(samples[0]))
+    fn cell(&self, row_major_lumas: &[u8]) -> Cell {
+        Cell::in_terminal_colors(self.symbol(row_major_lumas[0]))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const DMG_SHADES: [u8; 4] = [255, 192, 96, 0];
 
     #[test]
     fn maps_extremes_to_ramp_ends() {
@@ -66,7 +58,8 @@ mod tests {
     fn darker_never_gets_lighter_symbol() {
         let renderer = AsciiRenderer::new(false);
         let density = |luma: u8| {
-            RAMP.iter()
+            LIGHT_TO_DARK
+                .iter()
                 .position(|&c| char::from(c) == renderer.symbol(luma))
         };
         for luma in 1..=255u8 {
@@ -76,12 +69,8 @@ mod tests {
 
     #[test]
     fn game_boy_shades_are_distinct() {
-        // The four DMG shades as rendered by the core.
         let renderer = AsciiRenderer::new(false);
-        let symbols: Vec<char> = [255, 192, 96, 0]
-            .iter()
-            .map(|&l| renderer.symbol(l))
-            .collect();
+        let symbols: Vec<char> = DMG_SHADES.iter().map(|&l| renderer.symbol(l)).collect();
         for (i, a) in symbols.iter().enumerate() {
             assert!(!symbols[i + 1..].contains(a), "{symbols:?} has duplicates");
         }

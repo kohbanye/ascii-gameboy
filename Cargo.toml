@@ -26,6 +26,9 @@ expect_used = "warn"
 dbg_macro = "deny"
 print_stdout = "warn"
 module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
 
 [profile.release]
 lto = "thin"

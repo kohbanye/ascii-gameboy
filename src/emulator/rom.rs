@@ -1,27 +1,20 @@
-//! Loading ROM files and checking their header before handing them to the core.
-//!
-//! The `gameboy` crate panics on malformed ROMs, so everything it would choke
-//! on is rejected here with a descriptive error instead.
-
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::ops::Range;
+use std::path::PathBuf;
 
-/// The cartridge header ends right before this offset.
-const HEADER_END: usize = 0x150;
-const TITLE_RANGE: std::ops::Range<usize> = 0x134..0x144;
+const HEADER_LEN: usize = 0x150;
+const TITLE: Range<usize> = 0x134..0x144;
 const CARTRIDGE_TYPE: usize = 0x147;
-const CHECKSUM_RANGE: std::ops::Range<usize> = 0x134..0x14D;
+const CHECKSUMMED_HEADER: Range<usize> = 0x134..0x14D;
 const HEADER_CHECKSUM: usize = 0x14D;
 
-/// A ROM image whose header has been validated.
 #[derive(Debug, Clone)]
 pub struct Rom {
     data: Vec<u8>,
     path: PathBuf,
 }
 
-/// Reasons a ROM cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum RomError {
     #[error("failed to read {}", path.display())]
@@ -31,7 +24,7 @@ pub enum RomError {
         source: io::Error,
     },
 
-    #[error("the file is too small to be a ROM ({len} bytes; at least {HEADER_END} expected)")]
+    #[error("the file is too small to be a ROM ({len} bytes; at least {HEADER_LEN} expected)")]
     TooSmall { len: usize },
 
     #[error("the header checksum does not match (stored {stored:#04x}, computed {computed:#04x})")]
@@ -42,11 +35,6 @@ pub enum RomError {
 }
 
 impl Rom {
-    /// Reads and validates the ROM at `path`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be read or is not a usable ROM.
     pub fn load(path: impl Into<PathBuf>) -> Result<Self, RomError> {
         let path = path.into();
         let data = fs::read(&path).map_err(|source| RomError::Io {
@@ -56,11 +44,6 @@ impl Rom {
         Self::from_bytes(data, path)
     }
 
-    /// Validates an in-memory ROM. `path` is used to locate the save file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the data is not a usable ROM.
     pub fn from_bytes(data: Vec<u8>, path: impl Into<PathBuf>) -> Result<Self, RomError> {
         validate(&data)?;
         Ok(Self {
@@ -69,10 +52,8 @@ impl Rom {
         })
     }
 
-    /// The game title stored in the header, with padding removed.
-    #[must_use]
     pub fn title(&self) -> String {
-        self.data[TITLE_RANGE]
+        self.data[TITLE]
             .iter()
             .take_while(|&&byte| byte != 0)
             .filter(|byte| byte.is_ascii_graphic() || **byte == b' ')
@@ -82,18 +63,13 @@ impl Rom {
             .to_owned()
     }
 
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub(crate) fn into_parts(self) -> (Vec<u8>, PathBuf) {
+    pub fn into_parts(self) -> (Vec<u8>, PathBuf) {
         (self.data, self.path)
     }
 }
 
 fn validate(data: &[u8]) -> Result<(), RomError> {
-    if data.len() < HEADER_END {
+    if data.len() < HEADER_LEN {
         return Err(RomError::TooSmall { len: data.len() });
     }
 
@@ -104,22 +80,28 @@ fn validate(data: &[u8]) -> Result<(), RomError> {
     }
 
     let cartridge = data[CARTRIDGE_TYPE];
-    if !is_supported_cartridge(cartridge) {
+    if !core_has_controller_for(cartridge) {
         return Err(RomError::UnsupportedCartridge(cartridge));
     }
     Ok(())
 }
 
 fn header_checksum(data: &[u8]) -> u8 {
-    data[CHECKSUM_RANGE]
+    data[CHECKSUMMED_HEADER]
         .iter()
         .fold(0u8, |acc, &byte| acc.wrapping_sub(byte).wrapping_sub(1))
 }
 
-/// Cartridge types the core has a memory bank controller for
-/// (ROM only, MBC1, MBC2, MBC3 and MBC5 variants).
-fn is_supported_cartridge(cartridge: u8) -> bool {
-    matches!(cartridge, 0x00..=0x03 | 0x05..=0x06 | 0x0F..=0x13 | 0x19..=0x1E)
+fn core_has_controller_for(cartridge: u8) -> bool {
+    const ROM_ONLY: u8 = 0x00;
+    const MBC1: std::ops::RangeInclusive<u8> = 0x01..=0x03;
+    const MBC2: std::ops::RangeInclusive<u8> = 0x05..=0x06;
+    const MBC3: std::ops::RangeInclusive<u8> = 0x0F..=0x13;
+    const MBC5: std::ops::RangeInclusive<u8> = 0x19..=0x1E;
+    cartridge == ROM_ONLY
+        || [MBC1, MBC2, MBC3, MBC5]
+            .iter()
+            .any(|range| range.contains(&cartridge))
 }
 
 #[cfg(test)]
@@ -129,9 +111,12 @@ mod tests {
 
     #[test]
     fn accepts_valid_rom() {
-        let rom = Rom::from_bytes(test_rom::build(), "test.gb").unwrap();
+        let rom = Rom::from_bytes(
+            test_rom::build_stripes_inverted_while_a_is_held(),
+            "test.gb",
+        )
+        .unwrap();
         assert_eq!(rom.title(), "TESTROM");
-        assert_eq!(rom.path(), Path::new("test.gb"));
     }
 
     #[test]
@@ -142,19 +127,24 @@ mod tests {
 
     #[test]
     fn rejects_bad_checksum() {
-        let mut data = test_rom::build();
+        let mut data = test_rom::build_stripes_inverted_while_a_is_held();
         data[HEADER_CHECKSUM] = data[HEADER_CHECKSUM].wrapping_add(1);
         let error = Rom::from_bytes(data, "bad.gb").unwrap_err();
         assert!(matches!(error, RomError::BadChecksum { .. }));
     }
 
+    const POCKET_CAMERA: u8 = 0xFC;
+
     #[test]
     fn rejects_unsupported_cartridge() {
-        let mut data = test_rom::build();
-        data[CARTRIDGE_TYPE] = 0xFC; // Pocket Camera
+        let mut data = test_rom::build_stripes_inverted_while_a_is_held();
+        data[CARTRIDGE_TYPE] = POCKET_CAMERA;
         test_rom::fix_header_checksum(&mut data);
         let error = Rom::from_bytes(data, "camera.gb").unwrap_err();
-        assert!(matches!(error, RomError::UnsupportedCartridge(0xFC)));
+        assert!(matches!(
+            error,
+            RomError::UnsupportedCartridge(POCKET_CAMERA)
+        ));
     }
 
     #[test]
