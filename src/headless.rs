@@ -3,6 +3,9 @@ use std::path::Path;
 pub use crate::emulator::Button;
 use crate::emulator::{Emulator, EmulatorError, GameboyCore, Rom, SavePolicy};
 use crate::frame::{SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::render::{AsciiRenderer, GridSize, Rasterizer};
+
+const TYPICAL_CELL_HEIGHT_TO_WIDTH: f64 = 2.0;
 
 #[derive(Debug)]
 pub struct Headless {
@@ -35,6 +38,18 @@ impl Headless {
         let frame = self.core.frame();
         (0..frame.height())
             .flat_map(|y| (0..frame.width()).map(move |x| frame.luma(x, y)))
+            .collect()
+    }
+
+    pub fn ascii(&self, cols: usize, rows: usize) -> Vec<String> {
+        let mut rasterizer = Rasterizer::new(
+            Box::new(AsciiRenderer::new(false)),
+            TYPICAL_CELL_HEIGHT_TO_WIDTH,
+        );
+        rasterizer
+            .rasterize(&self.core.frame(), GridSize { cols, rows })
+            .rows()
+            .map(|row| row.iter().collect())
             .collect()
     }
 }

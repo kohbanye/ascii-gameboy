@@ -8,6 +8,7 @@ steps, run in order:
   tap:<button>             press for 6 frames, then release for 6
   hold:<button>:<frames>   press for the given frames, then release
   capture:<name>           write <OUT_DIR>/<name>.pgm
+  ascii:<name>:<COLS>x<ROWS>  write the ASCII rendering for a terminal area to <OUT_DIR>/<name>.txt
 
 buttons: up, down, left, right, a, b, start, select";
 
@@ -41,6 +42,11 @@ fn run_step(gameboy: &mut Headless, step: &str, out_dir: &Path) -> anyhow::Resul
         ["tap", button] => hold(gameboy, parse_button(button)?, TAP_FRAMES),
         ["hold", button, frames] => hold(gameboy, parse_button(button)?, frames.parse()?),
         ["capture", name] => write_pgm(gameboy, &out_dir.join(format!("{name}.pgm")))?,
+        ["ascii", name, area] => {
+            let (cols, rows) = area.split_once('x').context("expected <COLS>x<ROWS>")?;
+            let text = gameboy.ascii(cols.parse()?, rows.parse()?).join("\n");
+            fs::write(out_dir.join(format!("{name}.txt")), text + "\n")?;
+        }
         _ => bail!("unknown step"),
     }
     Ok(())
