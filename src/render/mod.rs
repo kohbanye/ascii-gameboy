@@ -1,46 +1,27 @@
 mod ascii;
 mod glyph_coverage;
-mod half_block;
 mod layout;
 mod sampler;
 
 pub use self::ascii::AsciiRenderer;
-pub use self::half_block::HalfBlockRenderer;
 pub use self::layout::GridSize;
 use self::sampler::Sampler;
-use crate::frame::{FrameView, Rgb};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cell {
-    pub symbol: char,
-    pub fg: Option<Rgb>,
-    pub bg: Option<Rgb>,
-}
-
-impl Cell {
-    pub fn in_terminal_colors(symbol: char) -> Self {
-        Self {
-            symbol,
-            fg: None,
-            bg: None,
-        }
-    }
-}
+use crate::frame::FrameView;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CellGrid {
+pub struct TextGrid {
     size: GridSize,
-    cells: Vec<Cell>,
+    glyphs: Vec<char>,
 }
 
-impl CellGrid {
+impl TextGrid {
     pub fn size(&self) -> GridSize {
         self.size
     }
 
-    pub fn rows(&self) -> impl Iterator<Item = &[Cell]> {
+    pub fn rows(&self) -> impl Iterator<Item = &[char]> {
         let cols = self.size.cols;
-        (0..self.size.rows).map(move |row| &self.cells[row * cols..(row + 1) * cols])
+        (0..self.size.rows).map(move |row| &self.glyphs[row * cols..(row + 1) * cols])
     }
 }
 
@@ -58,30 +39,7 @@ impl CellShape {
 
 pub trait Renderer {
     fn shape(&self) -> CellShape;
-    fn cell(&self, row_major_lumas: &[u8]) -> Cell;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
-pub enum RendererKind {
-    /// Grey half blocks, two pixels per cell (needs colour support).
-    #[default]
-    HalfBlock,
-    /// ASCII characters chosen to match the shape of each 2x4 pixel block.
-    Ascii,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct RenderOptions {
-    pub invert: bool,
-}
-
-impl RendererKind {
-    pub fn build(self, options: RenderOptions) -> Box<dyn Renderer> {
-        match self {
-            Self::HalfBlock => Box::new(HalfBlockRenderer::new(options.invert)),
-            Self::Ascii => Box::new(AsciiRenderer::new(options.invert)),
-        }
-    }
+    fn glyph(&self, row_major_lumas: &[u8]) -> char;
 }
 
 pub struct Rasterizer {
@@ -99,7 +57,7 @@ impl Rasterizer {
         }
     }
 
-    pub fn rasterize(&mut self, frame: &FrameView<'_>, area: GridSize) -> CellGrid {
+    pub fn rasterize(&mut self, frame: &FrameView<'_>, area: GridSize) -> TextGrid {
         let size = layout::fit(
             frame.width(),
             frame.height(),
@@ -114,7 +72,7 @@ impl Rasterizer {
         );
 
         let mut cell_lumas = Vec::with_capacity(shape.samples());
-        let mut cells = Vec::with_capacity(size.cols * size.rows);
+        let mut glyphs = Vec::with_capacity(size.cols * size.rows);
         for row in 0..size.rows {
             for col in 0..size.cols {
                 cell_lumas.clear();
@@ -123,10 +81,10 @@ impl Rasterizer {
                     let x = col * shape.sub_cols;
                     cell_lumas.extend_from_slice(&pixels.row(y)[x..x + shape.sub_cols]);
                 }
-                cells.push(self.renderer.cell(&cell_lumas));
+                glyphs.push(self.renderer.glyph(&cell_lumas));
             }
         }
-        CellGrid { size, cells }
+        TextGrid { size, glyphs }
     }
 }
 
@@ -154,16 +112,14 @@ mod tests {
             }
         }
 
-        fn cell(&self, row_major_lumas: &[u8]) -> Cell {
+        fn glyph(&self, row_major_lumas: &[u8]) -> char {
             let dark = row_major_lumas.iter().filter(|&&luma| luma < 128).count();
-            Cell::in_terminal_colors(char::from_digit(u32::try_from(dark).unwrap(), 10).unwrap())
+            char::from_digit(u32::try_from(dark).unwrap(), 10).unwrap()
         }
     }
 
-    fn symbols(grid: &CellGrid) -> Vec<String> {
-        grid.rows()
-            .map(|row| row.iter().map(|cell| cell.symbol).collect())
-            .collect()
+    fn lines(grid: &TextGrid) -> Vec<String> {
+        grid.rows().map(|row| row.iter().collect()).collect()
     }
 
     #[test]
@@ -179,15 +135,14 @@ mod tests {
 
         let grid = rasterizer.rasterize(&frame, GridSize { cols: 2, rows: 1 });
 
-        assert_eq!(symbols(&grid), ["30"]);
+        assert_eq!(lines(&grid), ["30"]);
     }
 
     #[test]
     fn empty_area_gives_empty_grid() {
         let rgba = grey_rgba(&[0; 4]);
         let frame = FrameView::new(2, 2, &rgba);
-        let mut rasterizer =
-            Rasterizer::new(RendererKind::Ascii.build(RenderOptions::default()), 2.0);
+        let mut rasterizer = Rasterizer::new(Box::new(AsciiRenderer::new(false)), 2.0);
         let grid = rasterizer.rasterize(&frame, GridSize { cols: 0, rows: 0 });
         assert_eq!(grid.rows().count(), 0);
     }

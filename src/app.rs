@@ -5,10 +5,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use ratatui::crossterm::event::{self, Event};
 
-use crate::color_depth::ColorDepth;
 use crate::emulator::{Emulator, GameboyCore, Rom, SavePolicy};
 use crate::input::{Action, HoldTimeouts, InputHandler, ReleaseDetection};
-use crate::render::{Rasterizer, RenderOptions, RendererKind};
+use crate::render::{AsciiRenderer, Rasterizer};
 use crate::terminal::{TerminalSession, Tui};
 use crate::timing::{FpsCounter, FramePacer, frame_duration};
 use crate::ui::{self, Status};
@@ -18,8 +17,7 @@ const MAX_CATCH_UP_FRAMES: u32 = 4;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub rom: PathBuf,
-    pub renderer: RendererKind,
-    pub render_options: RenderOptions,
+    pub invert: bool,
     pub cell_height_to_width: f64,
     pub saves: SavePolicy,
     pub hold_timeouts: HoldTimeouts,
@@ -28,8 +26,7 @@ pub struct Config {
 pub fn run(config: Config) -> anyhow::Result<()> {
     let Config {
         rom,
-        renderer,
-        render_options,
+        invert,
         cell_height_to_width,
         saves,
         hold_timeouts,
@@ -45,13 +42,12 @@ pub fn run(config: Config) -> anyhow::Result<()> {
     } else {
         ReleaseDetection::Timeout(hold_timeouts)
     };
-    let rasterizer = Rasterizer::new(renderer.build(render_options), cell_height_to_width);
+    let rasterizer = Rasterizer::new(Box::new(AsciiRenderer::new(invert)), cell_height_to_width);
 
     let mut app = App::new(
         emulator,
         InputHandler::new(release_detection),
         rasterizer,
-        ColorDepth::detect(),
         title,
     );
     let result = app.run(session.terminal_mut());
@@ -69,7 +65,6 @@ struct App<E> {
     emulator: E,
     input: InputHandler,
     rasterizer: Rasterizer,
-    color_depth: ColorDepth,
     title: String,
     pacer: FramePacer,
     fps: FpsCounter,
@@ -79,19 +74,12 @@ struct App<E> {
 }
 
 impl<E: Emulator> App<E> {
-    fn new(
-        emulator: E,
-        input: InputHandler,
-        rasterizer: Rasterizer,
-        color_depth: ColorDepth,
-        title: String,
-    ) -> Self {
+    fn new(emulator: E, input: InputHandler, rasterizer: Rasterizer, title: String) -> Self {
         let now = Instant::now();
         Self {
             emulator,
             input,
             rasterizer,
-            color_depth,
             title,
             pacer: FramePacer::new(frame_duration(), MAX_CATCH_UP_FRAMES, now),
             fps: FpsCounter::new(now),
@@ -190,8 +178,7 @@ impl<E: Emulator> App<E> {
         };
         let screen = self.emulator.frame();
         let rasterizer = &mut self.rasterizer;
-        let color_depth = self.color_depth;
-        terminal.draw(|frame| ui::draw(frame, rasterizer, color_depth, &screen, &status))?;
+        terminal.draw(|frame| ui::draw(frame, rasterizer, &screen, &status))?;
         self.needs_redraw = false;
         Ok(())
     }
@@ -237,12 +224,11 @@ mod tests {
     }
 
     fn app() -> App<FakeEmulator> {
-        let rasterizer = Rasterizer::new(RendererKind::Ascii.build(RenderOptions::default()), 2.0);
+        let rasterizer = Rasterizer::new(Box::new(AsciiRenderer::new(false)), 2.0);
         App::new(
             FakeEmulator::new(),
             InputHandler::new(ReleaseDetection::Events),
             rasterizer,
-            ColorDepth::TrueColor,
             "TEST".to_owned(),
         )
     }

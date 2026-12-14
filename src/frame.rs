@@ -11,14 +11,6 @@ pub struct Rgb {
 }
 
 impl Rgb {
-    pub fn grey(luma: u8) -> Self {
-        Self {
-            r: luma,
-            g: luma,
-            b: luma,
-        }
-    }
-
     pub fn luma(self) -> u8 {
         const BT601_WEIGHTS: [u32; 3] = [299, 587, 114];
         const WEIGHT_SUM: u32 = 1000;

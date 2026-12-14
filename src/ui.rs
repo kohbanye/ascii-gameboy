@@ -5,10 +5,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use crate::color_depth::ColorDepth;
 use crate::frame::FrameView;
 use crate::input::ReleaseDetection;
-use crate::render::{CellGrid, GridSize, Rasterizer};
+use crate::render::{GridSize, Rasterizer, TextGrid};
 
 const KEY_HELP: &str =
     "move: arrows/WASD  A: Z/K  B: X/J  Start: Enter  Select: C  pause: P  quit: Q";
@@ -24,7 +23,6 @@ pub struct Status<'a> {
 pub fn draw(
     frame: &mut Frame<'_>,
     rasterizer: &mut Rasterizer,
-    color_depth: ColorDepth,
     screen: &FrameView<'_>,
     status: &Status<'_>,
 ) {
@@ -32,13 +30,7 @@ pub fn draw(
         Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(frame.area());
 
     let grid = rasterizer.rasterize(screen, grid_size(screen_area));
-    frame.render_widget(
-        ScreenWidget {
-            grid: &grid,
-            color_depth,
-        },
-        screen_area,
-    );
+    frame.render_widget(ScreenWidget { grid: &grid }, screen_area);
     frame.render_widget(status_line(status), status_area);
 }
 
@@ -67,8 +59,7 @@ fn status_line(status: &Status<'_>) -> Line<'static> {
 }
 
 struct ScreenWidget<'a> {
-    grid: &'a CellGrid,
-    color_depth: ColorDepth,
+    grid: &'a TextGrid,
 }
 
 impl Widget for ScreenWidget<'_> {
@@ -81,15 +72,8 @@ impl Widget for ScreenWidget<'_> {
         let origin_y = area.y + area.height.saturating_sub(height) / 2;
 
         for (y, row) in (origin_y..).zip(self.grid.rows()) {
-            for (x, cell) in (origin_x..).zip(row) {
-                let target = &mut buf[(x, y)];
-                target.set_char(cell.symbol);
-                if let Some(fg) = cell.fg {
-                    target.set_fg(self.color_depth.encode(fg));
-                }
-                if let Some(bg) = cell.bg {
-                    target.set_bg(self.color_depth.encode(bg));
-                }
+            for (x, &glyph) in (origin_x..).zip(row) {
+                buf[(x, y)].set_char(glyph);
             }
         }
     }
@@ -102,13 +86,12 @@ mod tests {
 
     use super::*;
     use crate::frame::grey_rgba;
-    use crate::render::{RenderOptions, RendererKind};
+    use crate::render::AsciiRenderer;
 
     fn render_to_lines(width: u16, height: u16, lumas_4x2: &[u8]) -> Vec<String> {
         let rgba = grey_rgba(lumas_4x2);
         let screen = FrameView::new(4, 2, &rgba);
-        let mut rasterizer =
-            Rasterizer::new(RendererKind::Ascii.build(RenderOptions::default()), 1.0);
+        let mut rasterizer = Rasterizer::new(Box::new(AsciiRenderer::new(false)), 1.0);
         let status = Status {
             title: "TEST",
             fps: 59.7,
@@ -118,15 +101,7 @@ mod tests {
 
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|frame| {
-                draw(
-                    frame,
-                    &mut rasterizer,
-                    ColorDepth::TrueColor,
-                    &screen,
-                    &status,
-                );
-            })
+            .draw(|frame| draw(frame, &mut rasterizer, &screen, &status))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..height)

@@ -1,7 +1,6 @@
 pub mod app;
 pub mod cli;
 
-mod color_depth;
 mod emulator;
 mod frame;
 mod input;

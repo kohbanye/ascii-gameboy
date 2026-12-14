@@ -1,5 +1,5 @@
 use super::glyph_coverage::GLYPH_COVERAGE;
-use super::{Cell, CellShape, Renderer};
+use super::{CellShape, Renderer};
 
 const CELL_SHAPE: CellShape = CellShape {
     sub_cols: 2,
@@ -55,8 +55,8 @@ impl Renderer for AsciiRenderer {
         CELL_SHAPE
     }
 
-    fn cell(&self, row_major_lumas: &[u8]) -> Cell {
-        Cell::in_terminal_colors(self.closest_glyph(row_major_lumas))
+    fn glyph(&self, row_major_lumas: &[u8]) -> char {
+        self.closest_glyph(row_major_lumas)
     }
 }
 
@@ -69,7 +69,7 @@ mod tests {
     const SAMPLES: usize = 8;
 
     fn glyph_for(lumas: [u8; SAMPLES]) -> char {
-        AsciiRenderer::new(false).cell(&lumas).symbol
+        AsciiRenderer::new(false).glyph(&lumas)
     }
 
     #[test]
@@ -134,6 +134,6 @@ mod tests {
     #[test]
     fn invert_turns_black_into_blank() {
         let renderer = AsciiRenderer::new(true);
-        assert_eq!(renderer.cell(&[BLACK; SAMPLES]).symbol, ' ');
+        assert_eq!(renderer.glyph(&[BLACK; SAMPLES]), ' ');
     }
 }

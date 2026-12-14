@@ -6,7 +6,6 @@ use clap::Parser;
 use crate::app::Config;
 use crate::emulator::SavePolicy;
 use crate::input::HoldTimeouts;
-use crate::render::{RenderOptions, RendererKind};
 
 /// Play Game Boy games in the terminal, drawn with text characters.
 #[derive(Debug, Parser)]
@@ -15,11 +14,7 @@ pub struct Args {
     /// Path to the ROM file.
     pub rom: PathBuf,
 
-    /// How the screen is drawn.
-    #[arg(long, value_enum, default_value_t)]
-    pub renderer: RendererKind,
-
-    /// Swap light and dark (useful on light terminal backgrounds).
+    /// Draw light pixels with dense characters instead of dark ones.
     #[arg(long)]
     pub invert: bool,
 
@@ -46,10 +41,7 @@ impl Args {
     pub fn into_config(self) -> Config {
         Config {
             rom: self.rom,
-            renderer: self.renderer,
-            render_options: RenderOptions {
-                invert: self.invert,
-            },
+            invert: self.invert,
             cell_height_to_width: self.cell_aspect,
             saves: if self.no_save {
                 SavePolicy::Disabled
@@ -90,7 +82,6 @@ mod tests {
     fn defaults() {
         let config = Args::parse_from(["ascii-gameboy", "game.gb"]).into_config();
         assert_eq!(config.rom, PathBuf::from("game.gb"));
-        assert_eq!(config.renderer, RendererKind::HalfBlock);
         assert_eq!(config.saves, SavePolicy::Enabled);
         assert_eq!(config.hold_timeouts, HoldTimeouts::default());
         assert!((config.cell_height_to_width - 2.0).abs() < f64::EPSILON);
@@ -109,7 +100,7 @@ mod tests {
             "200",
         ])
         .into_config();
-        assert!(config.render_options.invert);
+        assert!(config.invert);
         assert_eq!(config.saves, SavePolicy::Disabled);
         assert!((config.cell_height_to_width - 2.5).abs() < f64::EPSILON);
         assert_eq!(

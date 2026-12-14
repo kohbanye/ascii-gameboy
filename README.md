@@ -14,12 +14,12 @@ project adds text rendering, keyboard input, real-time pacing and terminal handl
 ## Features
 
 - Runs Game Boy ROMs at the original speed (59.73 fps)
-- Grey half-block rendering (default) or plain ASCII, scaled to fit the terminal while keeping
-  the aspect ratio
+- ASCII rendering that picks each character by shape (`|`, `/`, `_`, `@`, ...), scaled to fit
+  the terminal while keeping the aspect ratio
 - Keyboard control of the D-pad, A, B, Start and Select
 - Battery-backed saves (`<rom>.gbsave` next to the ROM)
 - Always restores the terminal on exit, on errors and on panics
-- Output styles are pluggable, so more (such as Braille) can be added
+- Output styles are pluggable, so others (such as Braille) can be added
 
 ## Usage
 
@@ -52,7 +52,6 @@ ascii-gameboy path/to/game.gb
 
 | Option                   | Description                                                          |
 | ------------------------ | -------------------------------------------------------------------- |
-| `--renderer <STYLE>`     | `half-block` (default, needs colour support) or `ascii`              |
 | `--invert`               | Swap light and dark                                                  |
 | `--cell-aspect <RATIO>`  | Height of a terminal cell divided by its width (default `2.0`)       |
 | `--no-save`              | Do not load or write the save file                                   |
@@ -60,8 +59,10 @@ ascii-gameboy path/to/game.gb
 | `--repeat-hold-ms <MS>`  | Hold time after each auto-repeat when releases are estimated (default `150`)    |
 
 If the picture looks squashed or stretched, adjust `--cell-aspect` for your font. A smaller font
-size gives more cells and therefore a sharper picture; at 160×73 cells or more the half-block
-renderer shows every Game Boy pixel.
+size gives more cells and therefore a more detailed picture.
+
+Characters are drawn in the terminal's own text colour: dark Game Boy pixels become dense glyphs
+and the white background stays blank. `--invert` makes light pixels dense instead.
 
 ## Terminal support and key releases
 
