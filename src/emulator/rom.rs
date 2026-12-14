@@ -24,7 +24,7 @@ pub struct Rom {
 /// Reasons a ROM cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum RomError {
-    #[error("failed to read {}: {source}", path.display())]
+    #[error("failed to read {}", path.display())]
     Io {
         path: PathBuf,
         #[source]
