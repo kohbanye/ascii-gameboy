@@ -1,6 +1,13 @@
+use super::glyph_coverage::GLYPH_COVERAGE;
 use super::{Cell, CellShape, Renderer};
 
-const LIGHT_TO_DARK: &[u8] = b" .:-=+*#%@";
+const CELL_SHAPE: CellShape = CellShape {
+    sub_cols: 2,
+    sub_rows: 4,
+};
+const SOLID_PIXEL_INK_PERCENT: i32 = 65;
+const STRAY_INK_PENALTY: i32 = 4;
+const CANDIDATE_GLYPHS: &str = " .,:;'\"`^-_=+~*<>/\\|()[]{}!#%@&$";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AsciiRenderer {
@@ -12,25 +19,44 @@ impl AsciiRenderer {
         Self { invert }
     }
 
-    fn symbol(self, luma: u8) -> char {
-        let darkness = if self.invert { luma } else { u8::MAX - luma };
-        let darkest_index = LIGHT_TO_DARK.len() - 1;
-        let max = usize::from(u8::MAX);
-        let index = (usize::from(darkness) * darkest_index + max / 2) / max;
-        char::from(LIGHT_TO_DARK[index])
+    fn wanted_ink(self, luma: u8) -> i32 {
+        let ink = if self.invert { luma } else { u8::MAX - luma };
+        i32::from(ink) * SOLID_PIXEL_INK_PERCENT / 100
+    }
+
+    fn mismatch(glyph_ink: u8, wanted_ink: i32) -> i32 {
+        let difference = i32::from(glyph_ink) - wanted_ink;
+        let stray_ink = difference > 0;
+        let weight = if stray_ink { STRAY_INK_PENALTY } else { 1 };
+        weight * difference.pow(2)
+    }
+
+    fn closest_glyph(self, row_major_lumas: &[u8]) -> char {
+        let wanted: Vec<i32> = row_major_lumas
+            .iter()
+            .map(|&luma| self.wanted_ink(luma))
+            .collect();
+        GLYPH_COVERAGE
+            .iter()
+            .filter(|(glyph, _)| CANDIDATE_GLYPHS.contains(*glyph))
+            .min_by_key(|(_, coverage)| {
+                coverage
+                    .iter()
+                    .zip(&wanted)
+                    .map(|(&glyph_ink, &wanted_ink)| Self::mismatch(glyph_ink, wanted_ink))
+                    .sum::<i32>()
+            })
+            .map_or(' ', |&(glyph, _)| glyph)
     }
 }
 
 impl Renderer for AsciiRenderer {
     fn shape(&self) -> CellShape {
-        CellShape {
-            sub_cols: 1,
-            sub_rows: 1,
-        }
+        CELL_SHAPE
     }
 
     fn cell(&self, row_major_lumas: &[u8]) -> Cell {
-        Cell::in_terminal_colors(self.symbol(row_major_lumas[0]))
+        Cell::in_terminal_colors(self.closest_glyph(row_major_lumas))
     }
 }
 
@@ -38,41 +64,76 @@ impl Renderer for AsciiRenderer {
 mod tests {
     use super::*;
 
-    const DMG_SHADES: [u8; 4] = [255, 192, 96, 0];
+    const WHITE: u8 = 255;
+    const BLACK: u8 = 0;
+    const SAMPLES: usize = 8;
 
-    #[test]
-    fn maps_extremes_to_ramp_ends() {
-        let renderer = AsciiRenderer::new(false);
-        assert_eq!(renderer.cell(&[255]).symbol, ' ');
-        assert_eq!(renderer.cell(&[0]).symbol, '@');
+    fn glyph_for(lumas: [u8; SAMPLES]) -> char {
+        AsciiRenderer::new(false).cell(&lumas).symbol
     }
 
     #[test]
-    fn invert_swaps_the_ramp() {
+    fn blank_cell_is_space() {
+        assert_eq!(glyph_for([WHITE; SAMPLES]), ' ');
+    }
+
+    #[test]
+    fn bottom_edge_is_underscore() {
+        #[rustfmt::skip]
+        let lumas = [
+            WHITE, WHITE,
+            WHITE, WHITE,
+            WHITE, WHITE,
+            BLACK, BLACK,
+        ];
+        assert_eq!(glyph_for(lumas), '_');
+    }
+
+    #[test]
+    fn middle_band_is_a_horizontal_stroke() {
+        #[rustfmt::skip]
+        let lumas = [
+            WHITE, WHITE,
+            WHITE, WHITE,
+            BLACK, BLACK,
+            WHITE, WHITE,
+        ];
+        assert!(
+            ['-', '='].contains(&glyph_for(lumas)),
+            "{}",
+            glyph_for(lumas)
+        );
+    }
+
+    #[test]
+    fn right_column_picks_a_glyph_inked_on_the_right() {
+        #[rustfmt::skip]
+        let lumas = [
+            WHITE, BLACK,
+            WHITE, BLACK,
+            WHITE, BLACK,
+            WHITE, BLACK,
+        ];
+        let glyph = glyph_for(lumas);
+        let (_, coverage) = GLYPH_COVERAGE.iter().find(|(g, _)| *g == glyph).unwrap();
+        let left: u32 = coverage.iter().step_by(2).map(|&ink| u32::from(ink)).sum();
+        let right: u32 = coverage
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .map(|&ink| u32::from(ink))
+            .sum();
+        assert!(right > left, "{glyph} is not inked on the right");
+    }
+
+    #[test]
+    fn solid_black_is_dense() {
+        assert!(['@', '#', '&', '%', '$'].contains(&glyph_for([BLACK; SAMPLES])));
+    }
+
+    #[test]
+    fn invert_turns_black_into_blank() {
         let renderer = AsciiRenderer::new(true);
-        assert_eq!(renderer.cell(&[255]).symbol, '@');
-        assert_eq!(renderer.cell(&[0]).symbol, ' ');
-    }
-
-    #[test]
-    fn darker_never_gets_lighter_symbol() {
-        let renderer = AsciiRenderer::new(false);
-        let density = |luma: u8| {
-            LIGHT_TO_DARK
-                .iter()
-                .position(|&c| char::from(c) == renderer.symbol(luma))
-        };
-        for luma in 1..=255u8 {
-            assert!(density(luma) <= density(luma - 1));
-        }
-    }
-
-    #[test]
-    fn game_boy_shades_are_distinct() {
-        let renderer = AsciiRenderer::new(false);
-        let symbols: Vec<char> = DMG_SHADES.iter().map(|&l| renderer.symbol(l)).collect();
-        for (i, a) in symbols.iter().enumerate() {
-            assert!(!symbols[i + 1..].contains(a), "{symbols:?} has duplicates");
-        }
+        assert_eq!(renderer.cell(&[BLACK; SAMPLES]).symbol, ' ');
     }
 }

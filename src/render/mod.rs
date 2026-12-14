@@ -1,4 +1,5 @@
 mod ascii;
+mod glyph_coverage;
 mod half_block;
 mod layout;
 mod sampler;
@@ -65,7 +66,7 @@ pub enum RendererKind {
     /// Grey half blocks, two pixels per cell (needs colour support).
     #[default]
     HalfBlock,
-    /// Density ramp of ASCII characters, one pixel per cell.
+    /// ASCII characters chosen to match the shape of each 2x4 pixel block.
     Ascii,
 }
 
