@@ -3,9 +3,15 @@
 Play Game Boy games in your terminal, drawn with text characters.
 
 ```
-        @@@:  +@@+  :@@@   #@@=  =@@#   @@@:  +@@+  :@@@   #@@=  =@@#
-        @@@:  +@@+  :@@@   #@@=  =@@#   @@@:  +@@+  :@@@   #@@=  =@@#
-  59.7 fps  TESTROM  |  key release: estimated  |  move: arrows/WASD  A: Z/K  B: X/J ...
+         _|)(...''|)      ,=,,
+       _ |||( '::':..\.    /|=((
+      '\__|(#|#|#(||.,:   _'''='
+        ||||||##()##||'  (|),
+         '###|#()#|('  _/((''
+        ,|)=###==/     '\/'
+       /''||||#/   _______________,
+       |.:|)####=,/'''''''::::::::|\,
+  59.8 fps  TOBU  |  key release: estimated  |  move: arrows/WASD  A: Z/K  B: X/J ...
 ```
 
 Emulation is provided by [raphamorim/gameboy](https://github.com/raphamorim/gameboy). This
@@ -14,8 +20,9 @@ project adds text rendering, keyboard input, real-time pacing and terminal handl
 ## Features
 
 - Runs Game Boy ROMs at the original speed (59.73 fps)
-- ASCII rendering that picks each character by shape (`|`, `/`, `_`, `@`, ...), scaled to fit
-  the terminal while keeping the aspect ratio
+- ASCII rendering: flat areas get one character per Game Boy shade (` `, `.`, `+`, `#`) and
+  edges get the character closest in shape (`|`, `/`, `_`, `(`, ...), scaled to fit the terminal
+  while keeping the aspect ratio
 - Keyboard control of the D-pad, A, B, Start and Select
 - Battery-backed saves (`<rom>.gbsave` next to the ROM)
 - Always restores the terminal on exit, on errors and on panics
@@ -61,7 +68,7 @@ ascii-gameboy path/to/game.gb
 If the picture looks squashed or stretched, adjust `--cell-aspect` for your font. A smaller font
 size gives more cells and therefore a more detailed picture.
 
-Characters are drawn in the terminal's own text colour: dark Game Boy pixels become dense glyphs
+Characters are drawn in the terminal's own text colour: dark Game Boy pixels become dense characters
 and the white background stays blank. `--invert` makes light pixels dense instead.
 
 ## Terminal support and key releases

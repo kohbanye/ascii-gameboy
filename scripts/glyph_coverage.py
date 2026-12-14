@@ -1,14 +1,14 @@
-"""Generate src/render/glyph_coverage.rs: how much ink each ASCII glyph puts in a 2x4 grid."""
+"""Generate src/render/glyph_coverage.rs: how much ink each candidate glyph puts in a 4x8 grid."""
 
 import argparse
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-GRID_COLS = 2
-GRID_ROWS = 4
+GRID_COLS = 4
+GRID_ROWS = 8
 RENDER_SIZE = 96
-PRINTABLE_ASCII = [chr(code) for code in range(0x20, 0x7F)]
+CANDIDATE_GLYPHS = " .,'-_=+:|/\\()#"
 
 
 def cell_coverage(font: ImageFont.FreeTypeFont, glyph: str) -> list[float]:
@@ -39,7 +39,7 @@ def rust_char(glyph: str) -> str:
 
 def render_table(font_path: Path) -> str:
     font = ImageFont.truetype(str(font_path), RENDER_SIZE)
-    coverages = {glyph: cell_coverage(font, glyph) for glyph in PRINTABLE_ASCII}
+    coverages = {glyph: cell_coverage(font, glyph) for glyph in CANDIDATE_GLYPHS}
     densest = max(max(values) for values in coverages.values())
 
     lines = [

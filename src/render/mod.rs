@@ -1,4 +1,5 @@
 mod ascii;
+mod blur;
 mod glyph_coverage;
 mod layout;
 mod sampler;

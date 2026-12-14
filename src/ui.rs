@@ -117,8 +117,8 @@ mod tests {
             0, 0, 255, 255,
         ];
         let lines = render_to_lines(8, 3, &black_left_half);
-        assert_eq!(lines[0], "  @@    ");
-        assert_eq!(lines[1], "  @@    ");
+        assert_eq!(lines[0], "  ##    ");
+        assert_eq!(lines[1], "  ##    ");
         assert!(lines[2].contains("59.7"), "{:?}", lines[2]);
     }
 
