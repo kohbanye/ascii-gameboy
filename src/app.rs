@@ -242,7 +242,7 @@ mod tests {
 
         app.actions.push(Action::Release(Button::Start));
         app.process_input(Instant::now());
-        assert!(app.emulator.pressed.is_empty());
+        assert_eq!(app.emulator.pressed, []);
     }
 
     #[test]
@@ -280,7 +280,7 @@ mod tests {
         app.actions.push(Action::TogglePause);
         app.process_input(now);
         assert!(app.paused);
-        assert!(app.emulator.pressed.is_empty());
+        assert_eq!(app.emulator.pressed, []);
 
         app.emulate_due_frames(now + Duration::from_secs(1));
         assert_eq!(app.emulator.frames, 0);

@@ -107,7 +107,7 @@ mod tests {
         let mut tracker = HoldTracker::new(ReleaseDetection::Events);
         let start = Instant::now();
         assert!(tracker.press_starts_hold(Button::A, start));
-        assert!(expired(&mut tracker, start + Duration::from_secs(60)).is_empty());
+        assert_eq!(expired(&mut tracker, start + Duration::from_secs(60)), []);
         assert!(tracker.release_ends_hold(Button::A));
         assert!(!tracker.release_ends_hold(Button::A));
     }
@@ -134,7 +134,7 @@ mod tests {
                 "released at {t} ms"
             );
         }
-        assert!(expired(&mut tracker, start + ms(1099)).is_empty());
+        assert_eq!(expired(&mut tracker, start + ms(1099)), []);
         assert_eq!(expired(&mut tracker, start + ms(1100)), [Button::Right]);
     }
 
@@ -144,7 +144,7 @@ mod tests {
         let start = Instant::now();
         tracker.press_starts_hold(Button::Up, start);
         tracker.press_starts_hold(Button::Up, start + ms(10));
-        assert!(expired(&mut tracker, start + ms(200)).is_empty());
+        assert_eq!(expired(&mut tracker, start + ms(200)), []);
         assert_eq!(expired(&mut tracker, start + ms(500)), [Button::Up]);
     }
 
