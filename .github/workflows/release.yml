@@ -44,8 +44,10 @@ jobs:
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
         id: package
+        env:
+          VERSION: ${{ github.event.release.tag_name || 'unreleased' }}
         run: |
-          name="ascii-gameboy-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="ascii-gameboy-$VERSION-${{ matrix.target }}"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/ascii-gameboy" README.md LICENSE-MIT LICENSE-APACHE "$name/"
           tar -czf "$name.tar.gz" "$name"
@@ -53,4 +55,4 @@ jobs:
       - if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "${{ steps.package.outputs.archive }}" --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ steps.package.outputs.archive }}" --repo "$GITHUB_REPOSITORY"
