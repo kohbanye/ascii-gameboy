@@ -89,5 +89,3 @@ make check   # everything CI runs
 ```
 
 The tests do not need any ROM: they generate a tiny Game Boy program in code.
-
-See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and how to add a renderer.
