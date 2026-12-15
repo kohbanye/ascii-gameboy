@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.88"
 description = "A terminal Game Boy frontend that renders the screen with text characters"
 readme = "README.md"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kohbanye/ascii-gameboy"
 
 [dependencies]
 anyhow = "1.0"
