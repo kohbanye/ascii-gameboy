@@ -2,17 +2,10 @@
 
 Play Game Boy games in your terminal, drawn with text characters.
 
-```
-         _|)(...''|)      ,=,,
-       _ |||( '::':..\.    /|=((
-      '\__|(#|#|#(||.,:   _'''='
-        ||||||##()##||'  (|),
-         '###|#()#|('  _/((''
-        ,|)=###==/     '\/'
-       /''||||#/   _______________,
-       |.:|)####=,/'''''''::::::::|\,
-  59.8 fps  TOBU  |  key release: estimated  |  move: arrows/WASD  A: Z/K  B: X/J ...
-```
+![Tobu Tobu Girl running in ascii-gameboy: the title screen and a stage](docs/screenshot.png)
+
+<sub>Shown: [Tobu Tobu Girl](https://github.com/SimonLarsen/tobutobugirl) by Tangram Games, assets
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 Emulation is provided by [raphamorim/gameboy](https://github.com/raphamorim/gameboy). This
 project adds text rendering, keyboard input, real-time pacing and terminal handling on top of it.
