@@ -21,18 +21,22 @@ project adds text rendering, keyboard input, real-time pacing and terminal handl
 - Always restores the terminal on exit, on errors and on panics
 - Output styles are pluggable, so others (such as Braille) can be added
 
-## Usage
+## Install
 
-Requires Rust 1.88 or newer.
+Download the archive for your platform from
+[Releases](https://github.com/kohbanye/ascii-gameboy/releases), extract it and put
+`ascii-gameboy` on your `PATH`. Builds are provided for macOS (Apple Silicon and Intel) and Linux
+(x86_64 and arm64).
+
+Or build it from source with Rust 1.88 or newer:
 
 ```sh
-cargo run --release -- path/to/game.gb
+cargo install --git https://github.com/kohbanye/ascii-gameboy
 ```
 
-Or install it:
+## Usage
 
 ```sh
-cargo install --path .
 ascii-gameboy path/to/game.gb
 ```
 
